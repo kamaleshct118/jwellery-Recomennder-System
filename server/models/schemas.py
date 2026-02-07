@@ -4,6 +4,8 @@ from typing import List, Optional, Dict, Any
 class SearchRequest(BaseModel):
     query: str
     image_data: Optional[str] = None # Base64 encoded image
+    limit: Optional[int] = 10
+    category: Optional[str] = "All"
 
 class JewelleryItem(BaseModel):
     id: str

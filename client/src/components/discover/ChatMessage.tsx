@@ -14,9 +14,10 @@ export interface Message {
 interface ChatMessageProps {
   message: Message;
   index: number;
+  compact?: boolean;
 }
 
-const ChatMessage = ({ message, index }: ChatMessageProps) => {
+const ChatMessage = ({ message, index, compact = false }: ChatMessageProps) => {
   const isUser = message.role === "user";
 
   return (
@@ -60,8 +61,8 @@ const ChatMessage = ({ message, index }: ChatMessageProps) => {
           <p>{message.text}</p>
         </div>
 
-        {/* Recommendation Cards */}
-        {message.items && message.items.length > 0 && (
+        {/* Recommendation Cards - Only show if not in compact mode */}
+        {message.items && message.items.length > 0 && !compact && (
           <div className="mt-4">
             <RecommendationCards items={message.items} />
           </div>

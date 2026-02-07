@@ -8,7 +8,7 @@ interface SearchResponse {
     intent_info?: any;
 }
 
-export const searchJewellery = async (query: string, image?: File | null): Promise<SearchResponse> => {
+export const searchJewellery = async (query: string, image?: File | null, limit: number = 10, category: string = "All"): Promise<SearchResponse> => {
     try {
         let imageData: string | null = null;
 
@@ -30,6 +30,8 @@ export const searchJewellery = async (query: string, image?: File | null): Promi
             body: JSON.stringify({
                 query,
                 image_data: imageData,
+                limit, // Send limit to backend
+                category, // Send category filter
             }),
         });
 
@@ -55,8 +57,6 @@ export const searchJewellery = async (query: string, image?: File | null): Promi
         };
     } catch (error) {
         console.error("Search failed:", error);
-        // Fallback? Or rethrow?
-        // Let's rethrow so the UI can show an error or fallback to mock if really needed (but user asked for real backend)
         throw error;
     }
 };

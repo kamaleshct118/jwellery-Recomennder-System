@@ -28,7 +28,10 @@ async def search_jewellery(request: SearchRequest):
             except Exception as e:
                 raise HTTPException(status_code=400, detail=f"Invalid image data: {str(e)}")
 
-        results = search_engine.search(request.query, image)
+        if request.limit < 1:
+            request.limit = 10 # Default to 10 if invalid number
+            
+        results = search_engine.search(request.query, image, top_k=request.limit, category=request.category)
         
         if "error" in results:
              # Depending on frontend logic, might want to return empty items instead of 400

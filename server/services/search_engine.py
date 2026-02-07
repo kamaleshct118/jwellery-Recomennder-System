@@ -317,7 +317,8 @@ class SearchEngine:
         except Exception as e:
             print(f"❌ Gemini Error: {e}")
             return {
-                "is_valid_jewellery": True,
+                "gemini_failed": True,
+                "is_valid_jewellery": True, # Assume valid so we can fallback to basic search or random
                 "input_type": "text_only",
                 "rewritten_query": text if text else "jewellery",
                 "confidence": 0.5,
@@ -350,7 +351,7 @@ class SearchEngine:
             'metadata_match': round(meta_confidence, 3)
         }
 
-    def search(self, text_input: Optional[str], image_input: Optional[Image.Image], top_k: int = 10) -> Dict:
+    def search(self, text_input: Optional[str], image_input: Optional[Image.Image], top_k: int = 10, category: str = "All") -> Dict:
         """
         Modified unified_search to return data instead of PIL images/Markdown.
         """
@@ -363,14 +364,33 @@ class SearchEngine:
         # Gemini Analysis
         analysis = self.analyze_input_with_gemini(image_input, query_text)
         
-        if not analysis.get('is_valid_jewellery', True):
+        # 1. Fallback for Gemini Failure (Quota/Error)
+        # 1. Fallback for Gemini Failure (Quota/Error)
+        if analysis.get('gemini_failed'):
+             random_results = self.get_random_items(limit=top_k, category=category)
              return {
-                 "error": "Irrelevant content detected.", 
-                 "items": [], 
+                 "text": f"I'm currently unable to access my AI brain (Gemini quota/error), but here are some beautiful pieces from our collection.",
+                 "items": random_results['items'],
+                 "intent_info": None,
                  "reasoning": analysis.get('reasoning')
              }
 
+        # 2. Irrelevant Content Filter
+        if not analysis.get('is_valid_jewellery', True):
+             random_results = self.get_random_items(limit=top_k, category=category)
+             reasoning = analysis.get('reasoning', 'Query seems unrelated to jewellery.')
+             return {
+                 "text": f"That doesn't seem to be about jewellery... but since you're here, check out our best collections!",
+                 "items": random_results['items'],
+                 "intent_info": analysis,
+                 "reasoning": reasoning
+             }
+
         final_query = analysis.get('rewritten_query', '')
+        # Append category to query if specific, to bias search towards it vertically
+        if category and category != "All":
+             final_query += f" {category}"
+
         input_type = analysis.get('input_type', 'text_only')
         
         # Embedding
@@ -396,16 +416,38 @@ class SearchEngine:
             final_emb = query_emb
             
         # Retrieval (Two Stage)
+        # We need to retrieve more candidates if we are filtering post-retrieval
+        retrieval_k = Config.RERANK_K * 2 if category != "All" else Config.RERANK_K
+
         scores, indices = self.faiss_index.search(
             np.array([final_emb]).astype("float32"),
-            Config.RERANK_K
+            retrieval_k
         )
         
         candidates = indices[0]
-        valid_candidates = [i for i in candidates if i != -1 and i < len(self.image_ids)]
+        # Valid candidates check
+        valid_candidates = []
+        for i in candidates:
+             if i != -1 and i < len(self.image_ids):
+                 # Filter by category if needed
+                 if category and category != "All":
+                      image_path = self.image_ids[i]
+                      metadata = self.metadata_store.get(image_path, {})
+                      item_type = metadata.get('jewellery_type', {}).get('primary', '').lower()
+                      # Simple containment check: 'ring' in 'Gold Ring'
+                      if category.lower() not in item_type:
+                           continue
+                 valid_candidates.append(i)
         
         if not valid_candidates:
-            return {"items": [], "text": "No results found."}
+            # If strict filter returned nothing, maybe fallback to random of that category?
+             if category != "All":
+                  random_results = self.get_random_items(limit=top_k, category=category)
+                  return {
+                      "text": f"I couldn't find exact matches for your specific query in {category}s, but here are some others you might like.",
+                      "items": random_results['items'],
+                  }
+             return {"items": [], "text": "No results found."}
             
         if self.original_embeddings is not None:
             candidate_embs = self.original_embeddings[valid_candidates]
@@ -460,20 +502,36 @@ class SearchEngine:
         processed_results.sort(key=lambda x: x['confidence'], reverse=True)
         
         response_text = f"I found these {final_query} options for you."
-    def get_random_items(self, limit: int = 50) -> Dict:
+    def get_random_items(self, limit: int = 50, category: str = "All") -> Dict:
         """
-        Get random items for the collection page.
+        Get random items for the collection page, optionally filtered by category.
         """
         if not self.image_ids:
             return {"items": []}
             
         import random
+        
+        # Filter indices by category first
+        valid_indices = []
+        if category and category != "All":
+            category_lower = category.lower()
+            for idx, img_id in enumerate(self.image_ids):
+                 metadata = self.metadata_store.get(img_id, {})
+                 item_type = metadata.get('jewellery_type', {}).get('primary', '').lower()
+                 if category_lower in item_type:
+                     valid_indices.append(idx)
+        else:
+            valid_indices = list(range(len(self.image_ids)))
+        
+        if not valid_indices:
+             return {"items": []}
+
         # Ensure we don't sample more than available
-        count = min(limit, len(self.image_ids))
-        indices = random.sample(range(len(self.image_ids)), count)
+        count = min(limit, len(valid_indices))
+        selected_indices = random.sample(valid_indices, count)
         
         items = []
-        for idx in indices:
+        for idx in selected_indices:
             image_path = self.image_ids[idx]
             metadata = self.metadata_store.get(image_path, {})
             
