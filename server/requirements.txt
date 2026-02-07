@@ -1,0 +1,13 @@
+fastapi
+uvicorn
+python-multipart
+torch
+transformers
+faiss-cpu
+pillow
+python-dotenv
+google-generativeai
+numpy
+opendatasets
+tqdm
+matplotlib
