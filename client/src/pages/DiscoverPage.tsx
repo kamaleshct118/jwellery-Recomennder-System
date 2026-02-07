@@ -5,7 +5,7 @@ import DiscoverHeader from "@/components/discover/DiscoverHeader";
 import ChatMessage, { Message } from "@/components/discover/ChatMessage";
 import ChatInput from "@/components/discover/ChatInput";
 import TypingIndicator from "@/components/discover/TypingIndicator";
-import { getMockAIResponse } from "@/data/mockAIResponses";
+import { searchJewellery } from "@/services/api";
 
 const DiscoverPage = () => {
   const [searchParams] = useSearchParams();
@@ -20,11 +20,15 @@ const DiscoverPage = () => {
     }, 100);
   }, []);
 
-  const addAIResponse = useCallback((query: string) => {
+  const addAIResponse = useCallback(async (query: string, image?: File | null) => {
     setIsTyping(true);
     scrollToBottom();
-    setTimeout(() => {
-      const response = getMockAIResponse(query);
+
+    try {
+      // Minimum delay for better UX (so it doesn't flicker instant if too fast)
+      const delayPromise = new Promise(resolve => setTimeout(resolve, 1000));
+      const [response] = await Promise.all([searchJewellery(query, image), delayPromise]);
+
       setMessages((prev) => [
         ...prev,
         {
@@ -34,9 +38,19 @@ const DiscoverPage = () => {
           items: response.items,
         },
       ]);
+    } catch (error) {
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `ai-error-${Date.now()}`,
+          role: "ai",
+          text: "I apologize, but I'm having trouble connecting to my search engine right now. Please try again.",
+        },
+      ]);
+    } finally {
       setIsTyping(false);
       scrollToBottom();
-    }, 2000);
+    }
   }, [scrollToBottom]);
 
   // Handle initial query from landing page
@@ -59,11 +73,22 @@ const DiscoverPage = () => {
     }
   }, [searchParams, hasInitialized, addAIResponse]);
 
-  const handleSend = useCallback((text: string) => {
-    const userMsg: Message = { id: `user-${Date.now()}`, role: "user", text };
+  const handleSend = useCallback((text: string, image?: File | null) => {
+    let imageUrl: string | undefined;
+    if (image) {
+      imageUrl = URL.createObjectURL(image);
+    }
+
+    const userMsg: Message = {
+      id: `user-${Date.now()}`,
+      role: "user",
+      text,
+      image: imageUrl
+    };
+
     setMessages((prev) => [...prev, userMsg]);
     scrollToBottom();
-    addAIResponse(text);
+    addAIResponse(text, image);
   }, [addAIResponse, scrollToBottom]);
 
   return (

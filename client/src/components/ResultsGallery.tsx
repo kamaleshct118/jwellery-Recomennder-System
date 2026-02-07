@@ -7,6 +7,7 @@ interface ResultsGalleryProps {
   isSearching: boolean;
   hasSearched: boolean;
   onItemClick: (item: JewelleryItem) => void;
+  showHeader?: boolean;
 }
 
 const SkeletonCard = ({ index }: { index: number }) => (
@@ -25,25 +26,27 @@ const SkeletonCard = ({ index }: { index: number }) => (
   </motion.div>
 );
 
-const ResultsGallery = ({ results, isSearching, hasSearched, onItemClick }: ResultsGalleryProps) => {
+const ResultsGallery = ({ results, isSearching, hasSearched, onItemClick, showHeader = true }: ResultsGalleryProps) => {
   if (!hasSearched) return null;
 
   return (
     <section className="py-20 px-6">
       <div className="max-w-7xl mx-auto">
-        <motion.div
-          className="text-center mb-12"
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.6 }}
-        >
-          <p className="text-xs tracking-[0.3em] uppercase text-gold-light mb-3 font-body">
-            {isSearching ? "Searching..." : `${results.length} Results Found`}
-          </p>
-          <h2 className="font-display text-3xl md:text-4xl font-light text-ivory">
-            Search <span className="gold-text italic font-medium">Results</span>
-          </h2>
-        </motion.div>
+        {showHeader && (
+          <motion.div
+            className="text-center mb-12"
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.6 }}
+          >
+            <p className="text-xs tracking-[0.3em] uppercase text-gold-light mb-3 font-body">
+              {isSearching ? "Searching..." : `${results.length} Results Found`}
+            </p>
+            <h2 className="font-display text-3xl md:text-4xl font-light text-ivory">
+              Search <span className="gold-text italic font-medium">Results</span>
+            </h2>
+          </motion.div>
+        )}
 
         {/* Skeleton loading */}
         {isSearching && (

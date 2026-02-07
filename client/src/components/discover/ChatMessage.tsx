@@ -7,6 +7,7 @@ export interface Message {
   id: string;
   role: "user" | "ai";
   text: string;
+  image?: string; // URL for display
   items?: JewelleryItem[];
 }
 
@@ -50,6 +51,12 @@ const ChatMessage = ({ message, index }: ChatMessageProps) => {
             }
           `}
         >
+          {/* User Image Display */}
+          {message.image && (
+            <div className="mb-3 rounded-lg overflow-hidden border border-border/50">
+              <img src={message.image} alt="User upload" className="w-full h-auto max-h-60 object-cover" />
+            </div>
+          )}
           <p>{message.text}</p>
         </div>
 
