@@ -502,6 +502,12 @@ class SearchEngine:
         processed_results.sort(key=lambda x: x['confidence'], reverse=True)
         
         response_text = f"I found these {final_query} options for you."
+        
+        return {
+            "text": response_text,
+            "items": processed_results,
+            "intent_info": analysis
+        }
     def get_random_items(self, limit: int = 50, category: str = "All") -> Dict:
         """
         Get random items for the collection page, optionally filtered by category.

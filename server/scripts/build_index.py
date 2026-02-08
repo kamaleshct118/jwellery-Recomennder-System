@@ -13,11 +13,11 @@ sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from core.config import Config
 
 def build_index():
-    print("🚀 Starting Index Build Process...")
+    print("Starting Index Build Process...")
     
     # Ensure dataset exists
     if not os.path.exists(Config.DATASET_DIR):
-        print(f"❌ Dataset not found at {Config.DATASET_DIR}")
+        print(f"Dataset not found at {Config.DATASET_DIR}")
         return
 
     # Ensure save directory exists
@@ -25,9 +25,9 @@ def build_index():
 
     # Initialize Model
     device = "cuda" if torch.cuda.is_available() else "cpu"
-    print(f"🔧 Device: {device}")
+    print(f"Device: {device}")
     
-    print("📥 Loading CLIP model...")
+    print("Loading CLIP model...")
     model = CLIPModel.from_pretrained(Config.CLIP_MODEL).to(device)
     processor = CLIPProcessor.from_pretrained(Config.CLIP_MODEL)
     model.eval()
@@ -36,13 +36,13 @@ def build_index():
     image_paths = []
     valid_extensions = {".jpg", ".jpeg", ".png", ".webp"}
     
-    print("🔍 Scanning for images...")
+    print("Scanning for images...")
     for root, _, files in os.walk(Config.DATASET_DIR):
         for file in files:
             if os.path.splitext(file)[1].lower() in valid_extensions:
                 image_paths.append(os.path.join(root, file))
     
-    print(f"✅ Found {len(image_paths)} images")
+    print(f"Found {len(image_paths)} images")
     
     if not image_paths:
         return
@@ -51,7 +51,7 @@ def build_index():
     embeddings = []
     valid_image_ids = []
     
-    print("⚡ Generating embeddings...")
+    print("Generating embeddings...")
     for img_path in tqdm(image_paths):
         try:
             image = Image.open(img_path).convert("RGB")
@@ -59,10 +59,22 @@ def build_index():
             
             with torch.no_grad():
                 pixel_values = inputs['pixel_values'].to(device)
-                image_features = model.get_image_features(pixel_values=pixel_values)
+                outputs = model.get_image_features(pixel_values=pixel_values)
+                
+                # Robustly extract features from different possible return types
+                if isinstance(outputs, torch.Tensor):
+                    image_features = outputs
+                elif hasattr(outputs, 'image_embeds'):
+                    image_features = outputs.image_embeds
+                elif hasattr(outputs, 'pooler_output'):
+                    image_features = outputs.pooler_output
+                else:
+                    image_features = outputs[0] if isinstance(outputs, (list, tuple)) else outputs
+                    
+                image_features = image_features.float()
                 image_features = image_features / image_features.norm(p=2, dim=-1, keepdim=True)
                 
-            embeddings.append(image_features.cpu().numpy()[0])
+                embeddings.append(image_features.cpu().numpy()[0])
             
             # Store relative path or absolute? 
             # In search_engine we load `image_ids.json`. 
@@ -87,14 +99,14 @@ def build_index():
             valid_image_ids.append(rel_path)
             
         except Exception as e:
-            print(f"⚠️ Failed to process {img_path}: {e}")
+            print(f"Failed to process {img_path}: {e}")
 
     if not embeddings:
-        print("❌ No embeddings generated")
+        print("No embeddings generated")
         return
 
     # Create FAISS Index
-    print("eca Building FAISS index...")
+    print("Building FAISS index...")
     embeddings_np = np.array(embeddings).astype('float32')
     d = embeddings_np.shape[1]
     
@@ -103,14 +115,14 @@ def build_index():
     index.add(embeddings_np)
     
     # Save Artifacts
-    print("💾 Saving artifacts...")
+    print("Saving artifacts...")
     faiss.write_index(index, os.path.join(Config.SAVE_DIR, "jewellery_faiss.index"))
     np.save(os.path.join(Config.SAVE_DIR, "image_embeddings.npy"), embeddings_np)
     
     with open(os.path.join(Config.SAVE_DIR, "image_ids.json"), "w") as f:
         json.dump(valid_image_ids, f)
         
-    print(f"✅ Index built and saved to {Config.SAVE_DIR}")
+    print(f"Index built and saved to {Config.SAVE_DIR}")
 
 if __name__ == "__main__":
     build_index()

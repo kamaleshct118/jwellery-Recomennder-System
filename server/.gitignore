@@ -165,7 +165,7 @@ ehthumbs.db
 .DS_Store
 
 # Project Specific
-tanishq-jewellery-dataset/
+
 faiss_index/
 image_embeddings.npy
 metadata.pkl
