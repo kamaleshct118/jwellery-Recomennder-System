@@ -16,6 +16,8 @@ export interface JewelleryItem {
   description: string;
   material: string;
   gemstone?: string;
+  confidence?: number;
+  metadata?: any;
 }
 
 export const jewelleryItems: JewelleryItem[] = [

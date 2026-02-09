@@ -7,6 +7,8 @@ import ChatInput from "@/components/discover/ChatInput";
 import TypingIndicator from "@/components/discover/TypingIndicator";
 import { searchJewellery } from "@/services/api";
 
+import ProductModal from "@/components/ProductModal";
+
 const DiscoverPage = () => {
   const [searchParams] = useSearchParams();
   const [messages, setMessages] = useState<Message[]>([]);
@@ -15,6 +17,7 @@ const DiscoverPage = () => {
   const [hasSearched, setHasSearched] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const [latestResults, setLatestResults] = useState<any[]>([]);
+  const [selectedItem, setSelectedItem] = useState<any>(null);
 
   const scrollToBottom = useCallback(() => {
     setTimeout(() => {
@@ -132,6 +135,11 @@ const DiscoverPage = () => {
     addAIResponse(text, image, limit, category);
   }, [addAIResponse, scrollToBottom]);
 
+  const handleViewSimilar = (item: any) => {
+    setSelectedItem(null);
+    handleSend(`Find me more pieces like the ${item.name}`, null, 10, "All");
+  };
+
 
   return (
     <motion.div
@@ -170,7 +178,8 @@ const DiscoverPage = () => {
                       animate={{ opacity: 1, scale: 1 }}
                       transition={{ duration: 0.4 }}
                       key={item.id}
-                      className="group relative aspect-[3/4] overflow-hidden rounded-xl bg-secondary/20 border border-white/5 hover:border-gold/30 transition-all duration-300"
+                      onClick={() => setSelectedItem(item)}
+                      className="group relative aspect-[3/4] overflow-hidden rounded-xl bg-secondary/20 border border-white/5 hover:border-gold/30 transition-all duration-300 cursor-pointer"
                     >
                       <img
                         src={item.image}
@@ -236,6 +245,13 @@ const DiscoverPage = () => {
             <ChatInput onSend={handleSend} disabled={isTyping} compact={hasSearched} />
           </div>
         </motion.div>
+
+        {/* Product Details Modal */}
+        <ProductModal
+          item={selectedItem}
+          onClose={() => setSelectedItem(null)}
+          onViewSimilar={handleViewSimilar}
+        />
 
       </div>
     </motion.div>

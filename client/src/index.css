@@ -130,7 +130,7 @@
 
   .marquee-track {
     display: flex;
-    animation: marquee 40s linear infinite;
+    animation: marquee 20s linear infinite;
   }
 
   .marquee-track:hover {
