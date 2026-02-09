@@ -135,3 +135,123 @@ CapstoneProj-2/
 - **CORS Errors**: If you encounter CORS issues, ensure the backend `CORS_ORIGINS` setting in `server/core/config.py` allows your frontend's origin (default is `*` for development).
 - **Model Loading**: First-time startup might be slow as it loads the CLIP model. Ensure you have a stable internet connection.
 - **Index Nof Found**: If the server fails to start saying index not found, run `python scripts/build_index.py` first.
+
+
+# 🔍 Jewellery Search System – Data Flow Overview
+
+This document describes the end-to-end data flow of the **HeroSearch** jewellery search system, covering frontend input handling, intelligent multimodal search, and response generation.
+
+---
+
+## 🧭 High-Level Architecture
+
+The system operates in **three main stages**:
+
+1. **Client-Side Input (Frontend)**
+2. **Intelligent Analysis & Retrieval (Backend + AI)**
+3. **Response Generation & Display**
+
+---
+
+## 🔄 System Data Flow Diagram
+
+```mermaid
+flowchart TD
+    A[User Interaction<br/>HeroSearch Component] --> B[Frontend Data Preparation]
+
+    B -->|Text Query| C[POST /api/search]
+    B -->|Image Upload → Base64| C
+    B -->|Multimodal Input| C
+
+    C --> D[API Layer<br/>server/api/endpoints.py]
+
+    D -->|Decode Base64| E[SearchEngine.search]
+
+    %% Intent Analysis
+    E --> F[Intent Analysis<br/>Gemini 2.5 Flash]
+    F -->|Validate Jewellery| F1[is_valid_jewellery]
+    F -->|Classify Intent| F2[Query Type]
+    F -->|Normalize Query| F3[Canonical Query]
+    F -->|Extract Attributes| F4[Material, Gemstone, Style]
+
+    %% Embedding
+    F3 --> G[CLIP Text Encoder]
+    B -->|Image| H[CLIP Image Encoder]
+
+    G --> I[Embedding Fusion]
+    H --> I
+
+    I -->|Weighted Vector| J[FAISS Vector Search]
+
+    %% Retrieval
+    J --> K[ANN Candidate Retrieval<br/>Top 20–50]
+
+    %% Post Processing
+    K --> L[Category Filtering]
+    L --> M[Re-Ranking<br/>Cosine Similarity]
+    M --> N[Confidence Scoring]
+
+    %% Response
+    N --> O[Metadata Retrieval]
+    O --> P[JSON Response]
+    P --> Q[Frontend Results Grid]
+```
+
+## 📝 Detailed Data Flow Description
+
+### 1. Data Ingestion (Offline Process)
+Before any search can happen, the system builds its "memory" (Index).
+- **Source**: Tanishq Jewellery Dataset (Images).
+- **Processing**:
+  1. **Image Loading**: Iterates through all valid images (`.jpg`, `.png`, etc.).
+  2. **Feature Extraction**: Passes each image through **CLIP (Contrastive Language-Image Pre-training)** to generate a 512-dimensional vector (embedding).
+  3. **Indexing**: These vectors are stored in a **FAISS (Facebook AI Similarity Search)** index for ultra-fast retrieval.
+  4. **Metadata Mapping**: A JSON map (`image_ids.json` & `metadata.json`) links vector IDs back to file paths and attributes (e.g., "Gold", "Necklace").
+
+### 2. Runtime Search Flow (Online Process)
+
+#### Step A: User Input & Frontend
+- **User Action**: The user types "gold ring with ruby" or uploads an image of a ring.
+- **Frontend**: 
+  - Converts uploaded images to **Base64** strings.
+  - Packages the query + image + filters into a JSON payload.
+  - Sends a `POST /api/search` request to the backend.
+
+#### Step B: Intent Normalization (The "Brain")
+- **Service**: Google Gemini 2.5 Flash.
+- **Input**: User's raw text and/or image.
+- **Action**: 
+  - **Validates**: Is this actually jewellery? (Rejects cars, faces, etc.)
+  - **Normalizes**: Rewrites vague queries (e.g., "I want a shiny red finger band") into canonical terms ("Gold ring with ruby gemstone").
+  - **Classifies**: Determines if the search is text-dominant, image-dominant, or multimodal.
+
+#### Step C: Multimodal Embedding (The "Eyes")
+- **Service**: OpenAI CLIP Model.
+- **Action**:
+  - **Text**: The *rewritten canonical query* is converted into a 512-d vector.
+  - **Image**: If provided, the user's image is converted into a 512-d vector.
+  - **Fusion**: The system creates a single **Weighted Query Vector**.
+    - *Text Only*: 100% Text Vector.
+    - *Image Only*: 70% Image Vector + 30% Text Vector (if any).
+    - *Multimodal*: 60% Text + 40% Image (configurable weights).
+
+#### Step D: Vector Retrieval (The "Memory")
+- **Service**: FAISS.
+- **Action**: 
+  - Uses the **Weighted Query Vector** to search the index.
+  - Retrieves the top ~50 closest vectors (Approximate Nearest Neighbors).
+  - These represent the most visually and semantically similar items in the database.
+
+#### Step E: Precision Refinement
+- **Filtering**: Removes items that don't match the hard category filter (e.g., if User selected "Earrings", remove "Necklaces").
+- **Re-Ranking**: Calculates the **Exact Cosine Similarity** between the query and the shortlist to ensure perfect ordering.
+- **Confidence Scoring**: Computes a final match score based on:
+  - Visual Similarity (Vector Dot Product).
+  - Metadata Match (e.g., Text says "Gold", metadata says "Gold" = Bonus).
+  - Image Quality.
+
+#### Step F: Response Construction
+- **Action**:
+  - Retrieves full details (Image URL, Name, Price, Description) for the top results.
+  - Generates a natural language summary (e.g., "I found these gold rings for you...").
+  - Returns a JSON response to the frontend.
