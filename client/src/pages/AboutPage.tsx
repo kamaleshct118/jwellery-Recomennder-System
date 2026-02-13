@@ -1,7 +1,4 @@
 import Navbar from "@/components/Navbar";
-import praveenImg from "@/assets/praveen.png";
-import kamaleshImg from "@/assets/kamalesh.png";
-import krishnaImg from "@/assets/krishna.png";
 
 const AboutPage = () => {
     return (
@@ -39,58 +36,6 @@ const AboutPage = () => {
                         Whether you are marking a milestone, expressing love, or simply indulging in beauty, we are here to guide you.
                         Our AI-powered discovery platform is the latest step in our commitment to personalized service, helping you find the perfect piece that resonates with your unique style.
                     </p>
-
-                    <h2 className="text-3xl font-display text-gold mt-16 mb-24 text-center">Our Visionaries</h2>
-
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-10 mt-8">
-                        {/* Founder 1: Praveen */}
-                        <div className="text-center group">
-                            <div className="relative aspect-[3/4] overflow-hidden rounded-2xl border border-gold/20 mb-4 bg-secondary/30">
-                                <img
-                                    src={praveenImg}
-                                    alt="Praveen"
-                                    className="w-full h-full object-cover grayscale group-hover:grayscale-0 transition-all duration-700"
-                                />
-                                <div className="absolute inset-0 flex items-center justify-center bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity duration-300">
-                                    <span className="text-ivory font-display">Praveen</span>
-                                </div>
-                            </div>
-                            <h3 className="text-xl font-display text-gold">Praveen</h3>
-                            <p className="text-xs text-muted-foreground uppercase tracking-widest mt-1">Co-Founder</p>
-                        </div>
-
-                        {/* Founder 2: Kamalesh */}
-                        <div className="text-center group">
-                            <div className="relative aspect-[3/4] overflow-hidden rounded-2xl border border-gold/40 mb-4 bg-secondary/30 shadow-[0_0_30px_rgba(212,175,55,0.1)]">
-                                <img
-                                    src={kamaleshImg}
-                                    alt="Kamalesh"
-                                    className="w-full h-full object-cover grayscale group-hover:grayscale-0 transition-all duration-700"
-                                />
-                                <div className="absolute inset-0 flex items-center justify-center bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity duration-300">
-                                    <span className="text-ivory font-display">Kamalesh</span>
-                                </div>
-                            </div>
-                            <h3 className="text-2xl font-display text-gold">Kamalesh</h3>
-                            <p className="text-xs text-muted-foreground uppercase tracking-widest mt-1">Founder & Owner</p>
-                        </div>
-
-                        {/* Founder 3: Krishnaprasath */}
-                        <div className="text-center group">
-                            <div className="relative aspect-[3/4] overflow-hidden rounded-2xl border border-gold/20 mb-4 bg-secondary/30">
-                                <img
-                                    src={krishnaImg}
-                                    alt="Krishnaprasath"
-                                    className="w-full h-full object-cover grayscale group-hover:grayscale-0 transition-all duration-700"
-                                />
-                                <div className="absolute inset-0 flex items-center justify-center bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity duration-300">
-                                    <span className="text-ivory font-display">Krishnaprasath</span>
-                                </div>
-                            </div>
-                            <h3 className="text-xl font-display text-gold">Krishnaprasath</h3>
-                            <p className="text-xs text-muted-foreground uppercase tracking-widest mt-1">Co-Founder</p>
-                        </div>
-                    </div>
                 </div>
             </div>
         </div>
