@@ -2,7 +2,6 @@ import { useState, useRef, useCallback } from "react";
 import { Search, Upload, X, Image as ImageIcon, Sparkles } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import heroBg from "@/assets/hero-bg.jpg";
-import tamModel from "@/assets/tam.png";
 
 interface HeroSearchProps {
   onSearch: (query: string, image?: File | null) => void;
@@ -48,11 +47,6 @@ const HeroSearch = ({ onSearch, isSearching }: HeroSearchProps) => {
         <img src={heroBg} alt="" className="w-full h-full object-cover" />
         <div className="absolute inset-0 bg-background/60" />
         <div className="absolute inset-0 vignette-overlay" />
-        <img
-          src={tamModel}
-          alt=""
-          className="absolute bottom-0 left-0 h-[60vh] object-contain object-bottom z-0 opacity-70 select-none pointer-events-none hidden lg:block"
-        />
       </div>
 
       {/* Content */}

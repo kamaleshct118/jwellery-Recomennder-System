@@ -77,6 +77,7 @@
   body {
     @apply bg-background text-foreground;
     font-family: var(--font-body);
+    overflow-x: hidden;
   }
 
   h1, h2, h3, h4, h5, h6 {
@@ -104,40 +105,43 @@
 
   .luxury-card {
     @apply bg-card border border-border rounded-lg overflow-hidden;
-    transition: all 0.5s cubic-bezier(0.16, 1, 0.3, 1);
+    transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.3s ease, box-shadow 0.3s ease;
+    will-change: transform;
+    transform: translateZ(0);
   }
 
   .luxury-card:hover {
     border-color: hsl(var(--gold) / 0.5);
     box-shadow: var(--shadow-gold);
-    transform: translateY(-4px);
+    transform: translateY(-4px) translateZ(0);
   }
 
   .vignette-overlay {
     background: var(--gradient-vignette);
   }
 
-  /* Glassmorphism & Neumorphism Luxury Design System */
+  /* Glassmorphism & GPU Accelerated Luxury Design System */
   .glass-panel {
-    background: rgba(10, 10, 12, 0.75);
-    backdrop-filter: blur(20px);
-    -webkit-backdrop-filter: blur(20px);
+    background: rgba(10, 10, 12, 0.85);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
     border: 1px solid rgba(255, 255, 255, 0.1);
     box-shadow: 0 20px 50px rgba(0, 0, 0, 0.6);
   }
 
   .glass-card {
-    background: rgba(18, 18, 22, 0.65);
-    backdrop-filter: blur(16px);
-    -webkit-backdrop-filter: blur(16px);
+    background: rgba(18, 18, 22, 0.75);
     border: 1px solid rgba(212, 175, 55, 0.15);
-    transition: all 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+    transition: transform 0.25s ease-out, border-color 0.25s ease, box-shadow 0.25s ease;
+    will-change: transform;
+    transform: translateZ(0);
+    backface-visibility: hidden;
   }
 
   .glass-card:hover {
     border-color: rgba(212, 175, 55, 0.5);
-    box-shadow: 0 10px 30px rgba(212, 175, 55, 0.15), 0 0 40px rgba(0, 0, 0, 0.8);
-    transform: translateY(-3px) scale(1.01);
+    box-shadow: 0 10px 25px rgba(212, 175, 55, 0.15), 0 0 30px rgba(0, 0, 0, 0.8);
+    transform: translateY(-3px) translateZ(0);
   }
 
   .neumorphic-inset {
@@ -151,7 +155,7 @@
     background: linear-gradient(180deg, #ffe57f 0%, #d4af37 45%, #997a15 100%);
     box-shadow: 0 4px 12px rgba(0, 0, 0, 0.6), inset 0 1px 1px rgba(255, 255, 255, 0.9), inset 0 -2px 3px rgba(0, 0, 0, 0.4);
     border: 1px solid rgba(255, 223, 0, 0.7);
-    transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+    transition: transform 0.2s ease, box-shadow 0.2s ease;
   }
 
   .skeuo-gold-btn:hover:not(:disabled) {
@@ -166,22 +170,20 @@
   }
 
   .skeuo-card-badge {
-    background: linear-gradient(180deg, rgba(20, 20, 24, 0.9) 0%, rgba(10, 10, 12, 0.95) 100%);
-    box-shadow: 0 4px 10px rgba(0, 0, 0, 0.5), inset 0 1px 1px rgba(255, 255, 255, 0.15);
-    border: 1px solid rgba(212, 175, 55, 0.35);
+    background: rgba(14, 14, 18, 0.9);
+    border: 1px solid rgba(212, 175, 55, 0.4);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.6);
   }
 
   .glass-pill {
-    background: rgba(255, 255, 255, 0.03);
-    backdrop-filter: blur(10px);
+    background: rgba(255, 255, 255, 0.04);
     border: 1px solid rgba(255, 255, 255, 0.08);
-    transition: all 0.3s ease;
+    transition: background-color 0.2s ease, border-color 0.2s ease;
   }
 
   .glass-pill:hover {
     background: rgba(212, 175, 55, 0.15);
     border-color: rgba(212, 175, 55, 0.4);
-    box-shadow: 0 0 15px rgba(212, 175, 55, 0.2);
   }
 
   .shimmer {

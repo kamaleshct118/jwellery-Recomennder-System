@@ -21,11 +21,11 @@ const DiscoverPage = () => {
   const [selectedItem, setSelectedItem] = useState<any>(null);
 
   const scrollToBottom = useCallback(() => {
-    setTimeout(() => {
+    requestAnimationFrame(() => {
       if (scrollRef.current) {
         scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
       }
-    }, 100);
+    });
   }, []);
 
   const addAIResponse = useCallback(async (query: string, image?: File | null, limit: number = 10) => {
@@ -34,7 +34,7 @@ const DiscoverPage = () => {
     scrollToBottom();
 
     try {
-      const delayPromise = new Promise(resolve => setTimeout(resolve, 600));
+      const delayPromise = new Promise(resolve => setTimeout(resolve, 300));
       let response;
       try {
         response = await searchJewellery(query, image, limit, "All");
@@ -71,13 +71,15 @@ const DiscoverPage = () => {
     }
   }, [scrollToBottom]);
 
+  const [activeQuery, setActiveQuery] = useState<{ text: string; image?: File | null }>({ text: "" });
+
   const handleLimitChange = async (newLimit: number) => {
     setLimit(newLimit);
     setIsTyping(true);
     try {
-      const lastUserMsg = [...messages].reverse().find(m => m.role === "user");
-      const queryToUse = lastUserMsg?.text || "jewellery";
-      const response = await searchJewellery(queryToUse, null, newLimit, "All");
+      const queryToUse = activeQuery.text || "jewellery";
+      const imageToUse = activeQuery.image || null;
+      const response = await searchJewellery(queryToUse, imageToUse, newLimit, "All");
       if (response.items && response.items.length > 0) {
         setLatestResults(response.items);
       }
@@ -144,6 +146,8 @@ const DiscoverPage = () => {
       imageUrl = URL.createObjectURL(image);
     }
 
+    setActiveQuery({ text, image });
+
     const userMsg: Message = {
       id: `user-${Date.now()}`,
       role: "user",
@@ -162,20 +166,14 @@ const DiscoverPage = () => {
     handleSend(`Find me more pieces like the ${item.name}`, null, 10, "All");
   };
 
-
   return (
-    <motion.div
-      className="min-h-screen bg-background flex flex-col overflow-hidden"
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      transition={{ duration: 0.8 }}
-    >
-      {/* Ambient luxury background glow */}
-      <div className="fixed inset-0 pointer-events-none overflow-hidden">
-        <div className="absolute inset-0" style={{ background: "var(--gradient-dark)" }} />
-        <div className="absolute -top-40 -left-40 w-96 h-96 bg-amber-500/10 rounded-full blur-[120px] pointer-events-none" />
-        <div className="absolute top-1/2 right-1/3 w-80 h-80 bg-yellow-600/5 rounded-full blur-[100px] pointer-events-none" />
-        <div className="absolute inset-0 vignette-overlay opacity-40" />
+    <div className="min-h-screen bg-neutral-950 text-foreground flex flex-col overflow-hidden transform-gpu">
+      {/* Lightweight GPU ambient background glow */}
+      <div className="fixed inset-0 pointer-events-none overflow-hidden transform-gpu">
+        <div className="absolute inset-0 bg-gradient-to-b from-neutral-950 via-neutral-900/90 to-neutral-950" />
+        <div className="absolute -top-32 -left-32 w-80 h-80 bg-amber-500/5 rounded-full blur-3xl pointer-events-none" />
+        <div className="absolute top-1/2 right-1/4 w-72 h-72 bg-yellow-600/5 rounded-full blur-3xl pointer-events-none" />
+        <div className="absolute inset-0 vignette-overlay opacity-30" />
       </div>
 
       <DiscoverHeader
@@ -185,104 +183,92 @@ const DiscoverPage = () => {
 
       <div className="flex flex-1 h-screen overflow-hidden relative">
 
-        {/* Main Content Area (Results) - Sleek grid layout with Glassmorphism */}
-        <AnimatePresence>
-          {hasSearched && (
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.6 }}
-              className="absolute top-0 left-0 bottom-0 overflow-y-auto p-5 pb-24 scrollbar-hide pt-[85px]"
-              style={{ width: "calc(100% - 400px)" }}
-            >
-              {isTyping && latestResults.length === 0 ? (
-                /* Shimmer Skeleton Card Grid while loading initial query */
-                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3.5 max-w-[1600px] mx-auto">
-                  {Array.from({ length: 10 }).map((_, idx) => (
-                    <div
-                      key={idx}
-                      className="aspect-[4/5] rounded-xl overflow-hidden glass-panel border border-white/10 shimmer relative"
+        {/* Main Content Area (Results Grid) */}
+        {hasSearched && (
+          <div
+            className="absolute top-0 left-0 bottom-0 overflow-y-auto p-5 pb-24 scrollbar-hide pt-[85px] transition-all duration-300 ease-out transform-gpu"
+            style={{ width: "calc(100% - 400px)" }}
+          >
+            {isTyping && latestResults.length === 0 ? (
+              /* Shimmer Skeleton Card Grid */
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3.5 max-w-[1600px] mx-auto">
+                {Array.from({ length: limit || 10 }).map((_, idx) => (
+                  <div
+                    key={idx}
+                    className="aspect-[4/5] rounded-xl overflow-hidden glass-panel border border-white/10 shimmer relative"
+                  />
+                ))}
+              </div>
+            ) : latestResults.length > 0 ? (
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3.5 max-w-[1600px] mx-auto">
+                {latestResults.map((item, idx) => (
+                  <div
+                    key={item.id || idx}
+                    onClick={() => setSelectedItem(item)}
+                    className="group relative aspect-[4/5] overflow-hidden rounded-xl glass-card cursor-pointer shadow-lg transform-gpu"
+                  >
+                    <img
+                      src={item.image}
+                      alt={item.name}
+                      className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+                      loading="lazy"
+                      decoding="async"
                     />
-                  ))}
-                </div>
-              ) : latestResults.length > 0 ? (
-                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3.5 max-w-[1600px] mx-auto">
-                  {latestResults.map((item) => (
-                    <motion.div
-                      layout
-                      initial={{ opacity: 0, scale: 0.95 }}
-                      animate={{ opacity: 1, scale: 1 }}
-                      transition={{ duration: 0.3 }}
-                      key={item.id}
-                      onClick={() => setSelectedItem(item)}
-                      className="group relative aspect-[4/5] overflow-hidden rounded-xl glass-card transition-all duration-500 cursor-pointer shadow-xl hover:shadow-gold/20"
-                    >
-                      <img
-                        src={item.image}
-                        alt={item.name}
-                        className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
-                        loading="lazy"
-                      />
-                      <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/30 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300 flex flex-col justify-end p-3">
-                        <h3 className="text-white font-display text-sm leading-snug line-clamp-1">{item.name}</h3>
-                        <p className="text-gold font-body text-xs font-semibold mt-0.5">{item.price}</p>
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/30 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-200 flex flex-col justify-end p-3">
+                      <h3 className="text-white font-display text-sm leading-snug line-clamp-1">{item.name}</h3>
+                      <p className="text-gold font-body text-xs font-semibold mt-0.5">{item.price}</p>
+                    </div>
+                    {/* Match Score Badge */}
+                    {item.confidence && (
+                      <div className="absolute top-2.5 right-2.5 skeuo-card-badge px-2 py-0.5 rounded-full shadow-md">
+                        <span className="text-[10px] text-gold font-bold font-mono tracking-wider">{(item.confidence * 100).toFixed(0)}% Match</span>
                       </div>
-                      {/* Confidence Badge - Skeuomorphic & Bauhaus Precision Style */}
-                      {item.confidence && (
-                        <div className="absolute top-2.5 right-2.5 skeuo-card-badge backdrop-blur-md px-2.5 py-0.5 rounded-full shadow-lg">
-                          <span className="text-[10px] text-gold font-bold font-mono tracking-wider">{(item.confidence * 100).toFixed(0)}% Match</span>
-                        </div>
-                      )}
-                    </motion.div>
-                  ))}
-                </div>
-              ) : (
-                <div className="flex flex-col items-center justify-center h-[60vh] text-center gap-3">
-                  <p className="text-gold font-display text-lg tracking-wide">Exploring Luxury Catalog...</p>
-                  <p className="text-muted-foreground text-xs max-w-sm">Select a category above or type a jewellery search prompt to view recommendations.</p>
-                </div>
-              )}
-            </motion.div>
-          )}
-        </AnimatePresence>
+                    )}
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="flex flex-col items-center justify-center h-[60vh] text-center gap-3">
+                <p className="text-gold font-display text-lg tracking-wide">Exploring Luxury Catalog...</p>
+                <p className="text-muted-foreground text-xs max-w-sm">Type a search prompt or upload a sketch to view recommendations.</p>
+              </div>
+            )}
+          </div>
+        )}
 
-        {/* Sidebar (Chat) - Fixed Position on Right */}
-        <motion.div
-          layout
+        {/* Sidebar (Chat Area) */}
+        <div
           className={`
-                fixed top-0 right-0 h-full flex flex-col border-l border-white/10 bg-background/85 backdrop-blur-2xl transition-all duration-700 ease-in-out z-40
-                ${hasSearched ? "w-[400px]" : "w-full border-none bg-transparent pointer-events-none"}
-            `}
+            fixed top-0 right-0 h-full flex flex-col border-l border-white/10 bg-neutral-950/90 backdrop-blur-xl transition-[width,transform] duration-500 ease-out z-40 transform-gpu
+            ${hasSearched ? "w-[400px]" : "w-full border-none bg-transparent pointer-events-none"}
+          `}
         >
           <div
             ref={scrollRef}
             className={`flex-1 overflow-y-auto p-6 space-y-6 pb-36 scrollbar-thin ${hasSearched ? "pt-24 pointer-events-auto" : "pt-32 max-w-3xl mx-auto w-full pointer-events-auto"}`}
           >
-            <AnimatePresence mode="popLayout">
-              {messages.map((msg, i) => (
-                <ChatMessage
-                  key={msg.id}
-                  message={msg}
-                  index={i}
-                  compact={hasSearched}
-                />
-              ))}
-            </AnimatePresence>
+            {messages.map((msg, i) => (
+              <ChatMessage
+                key={msg.id}
+                message={msg}
+                index={i}
+                compact={hasSearched}
+              />
+            ))}
 
             <AnimatePresence>
               {isTyping && <TypingIndicator />}
             </AnimatePresence>
           </div>
 
-          {/* Elevated Chat Input Area (Lifted 5% for perfect positioning) */}
+          {/* Elevated Chat Input */}
           <div className={`
-                  p-4 pb-8 mb-3 bg-gradient-to-t from-background via-background/95 to-transparent z-20 pointer-events-auto
-                  ${hasSearched ? "absolute bottom-0 left-0 right-0" : "fixed bottom-0 left-0 right-0 max-w-3xl mx-auto mb-4"}
-               `}>
+            p-4 pb-8 mb-3 bg-gradient-to-t from-neutral-950 via-neutral-950/95 to-transparent z-20 pointer-events-auto
+            ${hasSearched ? "absolute bottom-0 left-0 right-0" : "fixed bottom-0 left-0 right-0 max-w-3xl mx-auto mb-4"}
+          `}>
             <ChatInput onSend={handleSend} disabled={isTyping} compact={hasSearched} />
           </div>
-        </motion.div>
+        </div>
 
         {/* Product Details Modal */}
         <ProductModal
@@ -292,7 +278,7 @@ const DiscoverPage = () => {
         />
 
       </div>
-    </motion.div>
+    </div>
   );
 };
 export default DiscoverPage;
