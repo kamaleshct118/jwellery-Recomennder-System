@@ -1,4 +1,4 @@
-# Aurum: AI-Powered Jewellery Discovery Platform
+# Aurum: Multimodal Jewellery Retrieval System
 
 ## Overview
 Aurum is a premium, AI-driven jewellery discovery platform that allows users to search for jewellery using both text and images. By leveraging advanced multimodal search architectures, Aurum understands user intent, analyzes visual inputs, and retrieves the perfect jewellery pieces from a curated collection.
@@ -255,3 +255,4 @@ Before any search can happen, the system builds its "memory" (Index).
   - Retrieves full details (Image URL, Name, Price, Description) for the top results.
   - Generates a natural language summary (e.g., "I found these gold rings for you...").
   - Returns a JSON response to the frontend.
+ 

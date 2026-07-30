@@ -1,7 +1,7 @@
 fastapi
 uvicorn
 python-multipart
-torch
+torch>=2.6.0
 transformers
 faiss-cpu
 pillow
