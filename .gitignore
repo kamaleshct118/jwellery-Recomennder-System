@@ -1,0 +1,112 @@
+# ===================================================================================
+# ROOT GITIGNORE FOR MULTIMODAL JEWELLERY RECOMMENDER SYSTEM
+# ===================================================================================
+
+# -----------------------------------------------------------------------------------
+# 1. ENVIRONMENT VARIABLES, CONFIG & SECRETS (PROTECTED & PRIVATE)
+# -----------------------------------------------------------------------------------
+.env
+.env.*
+!.env.example
+!.env.template
+*.env
+*.pem
+*.key
+*.p12
+*.crt
+*.pfx
+secrets/
+credentials.json
+*_secret*
+
+# -----------------------------------------------------------------------------------
+# 2. DATASETS & RAW MEDIA (LARGE BINARY ARTIFACTS)
+# -----------------------------------------------------------------------------------
+# Note: data/tanishq-jewellery-dataset/ is preserved so embeddings can be created/regenerated
+!data/tanishq-jewellery-dataset/
+!data/tanishq-jewellery-dataset/**
+server/tanishq-jewellery-dataset/
+data/raw/
+data/processed/
+
+# -----------------------------------------------------------------------------------
+# 3. FAISS VECTOR INDEX & EMBEDDINGS
+# -----------------------------------------------------------------------------------
+data/faiss_index/*.index
+data/faiss_index/*.npy
+data/faiss_index/*.bin
+data/faiss_index/*.pkl
+faiss_index/
+backend/faiss_index/
+*.index
+*.npy
+*.bin
+*.pkl
+*.pth
+*.pt
+*.onnx
+*.h5
+*.pb
+*.safetensors
+
+# -----------------------------------------------------------------------------------
+# 4. DATASET METADATA & GENERATED ARTIFACTS
+# -----------------------------------------------------------------------------------
+data/faiss_index/metadata.json
+tanishq_metadata.json
+server/tanishq_metadata.json
+*_metadata.json
+metadata_*.json
+data/*.csv
+data/*.parquet
+
+# -----------------------------------------------------------------------------------
+# 5. PYTHON & VIRTUAL ENVIRONMENTS (BACKEND)
+# -----------------------------------------------------------------------------------
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+ENV/
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+.cache/
+huggingface/
+
+# -----------------------------------------------------------------------------------
+# 6. NODE & FRONTEND BUILD ARTIFACTS (FRONTEND)
+# -----------------------------------------------------------------------------------
+node_modules/
+frontend/node_modules/
+client/node_modules/
+dist/
+frontend/dist/
+build/
+frontend/build/
+.vite/
+frontend/.vite/
+.eslintcache
+*.log
+logs/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# -----------------------------------------------------------------------------------
+# 7. IDE, EDITOR & OS SYSTEM FILES
+# -----------------------------------------------------------------------------------
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+ehthumbs.db
+Desktop.ini

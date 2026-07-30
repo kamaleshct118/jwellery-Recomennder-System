@@ -1,257 +1,86 @@
-# Aurum: AI-Powered Jewellery Discovery Platform
+# Aurum Jewellery Search & Multimodal Recommendation Engine
 
-## Overview
-Aurum is a premium, AI-driven jewellery discovery platform that allows users to search for jewellery using both text and images. By leveraging advanced multimodal search architectures, Aurum understands user intent, analyzes visual inputs, and retrieves the perfect jewellery pieces from a curated collection.
+![Aurum Architecture](https://img.shields.io/badge/Architecture-Multimodal_CLIP_%2B_FAISS-gold)
+![FastAPI](https://img.shields.io/badge/Backend-FastAPI_Python_3.10-blue)
+![React](https://img.shields.io/badge/Frontend-React_18_TypeScript-cyan)
 
-## Key Features
-- **Multimodal Search**: Search using text queries, image uploads, or both simultaneously.
-- **AI Intent Normalization**: Uses **Google Gemini 2.5 Flash** to analyze user input, rewrite queries, and extract structured attributes (e.g., metal type, gemstone, style).
-- **Semantic Image Search**: Utilizes **OpenAI CLIP** and **FAISS** for high-performance vector similarity search.
-- **Weighted Fusion**: Intelligently combines text and image search results based on input type (Text-Only, Image-Only, or Hybrid).
-- **Interactive UI**: A modern, responsive React frontend with premium aesthetics, smooth animations using Framer Motion, and a chat-like interface.
-
-## Tech Stack
-
-### Frontend
-- **Framework**: React (Vite)
-- **Styling**: TailwindCSS
-- **Animations**: Framer Motion
-- **Icons**: Lucide React
-- **Networking**: Fetch API
-
-### Backend
-- **Framework**: FastAPI
-- **AI/ML Models**:
-    - **LLM**: Google Gemini 2.5 Flash (via `google-generativeai`)
-    - **Embeddings**: CLIP (Contrastive Language-Image Pre-Training)
-    - **Vector Search**: FAISS (Facebook AI Similarity Search)
-- **Data Handling**: Pandas, NumPy, Pillow
-
-## Prerequisites
-Ensure you have the following installed:
-- **Python 3.8+**
-- **Node.js 16+** & **npm**
-- **Git**
-
-## Installation & Setup
-
-### 1. Clone the Repository
-```bash
-git clone <repository-url>
-cd CapstoneProj-2
-```
-
-### 2. Backend Setup
-Navigate to the server directory and set up the Python environment.
-
-```bash
-cd server
-```
-
-**Create and Activate Virtual Environment:**
-*   **Windows:**
-    ```bash
-    python -m venv venv
-    .\venv\Scripts\activate
-    ```
-*   **Mac/Linux:**
-    ```bash
-    python3 -m venv venv
-    source venv/bin/activate
-    ```
-
-**Install Dependencies:**
-```bash
-pip install -r requirements.txt
-```
-
-**Configure Environment Variables:**
-Create a `.env` file in the `server` directory and add your Google Gemini API key:
-```ini
-GOOGLE_API_KEY=your_gemini_api_key_here
-```
-
-**Build Search Index (First Time Only):**
-Before running the server, you need to generate the embeddings and build the FAISS index.
-```bash
-python scripts/build_index.py
-```
-*This process may take a few minutes depending on your hardware, as it downloads the dataset and generates embeddings.*
-
-### 3. Frontend Setup
-Open a new terminal, navigate to the client directory, and install dependencies.
-
-```bash
-cd client
-npm install
-```
-
-## Running the Application
-
-### Step 1: Start the Backend Server
-In your **backend terminal** (with virtual environment activated):
-
-```bash
-cd server
-python main.py
-```
-*The server will start on `http://localhost:8000`.*
-
-### Step 2: Start the Frontend Application
-In your **frontend terminal**:
-
-```bash
-cd client
-npm run dev
-```
-*The application will be accessible at `http://localhost:5173` (or the port shown in your terminal).*
-
-## Project Structure
-
-```
-CapstoneProj-2/
-├── client/                 # React Frontend
-│   ├── src/
-│   │   ├── components/     # UI Components (Chat, Navbar, Gallery)
-│   │   ├── pages/          # Application Pages (Discover, About, Collection)
-│   │   ├── services/       # API Integration
-│   │   └── ...
-│   └── ...
-│
-├── server/                 # FastAPI Backend
-│   ├── api/                # API Endpoints
-│   ├── core/               # Configuration settings
-│   ├── services/           # Search Logic (Gemini, CLIP, FAISS)
-│   ├── models/             # Pydantic Models
-│   ├── scripts/            # Utility scripts (Index Builder)
-│   ├── faiss_index/        # Generated Vector Index (after build)
-│   ├── main.py             # Server Entry Point
-│   └── requirements.txt    # Python Dependencies
-│
-└── README.md
-```
-
-## Troubleshooting
-- **CORS Errors**: If you encounter CORS issues, ensure the backend `CORS_ORIGINS` setting in `server/core/config.py` allows your frontend's origin (default is `*` for development).
-- **Model Loading**: First-time startup might be slow as it loads the CLIP model. Ensure you have a stable internet connection.
-- **Index Nof Found**: If the server fails to start saying index not found, run `python scripts/build_index.py` first.
-
-
-# 🔍 Jewellery Search System – Data Flow Overview
-
-This document describes the end-to-end data flow of the **HeroSearch** jewellery search system, covering frontend input handling, intelligent multimodal search, and response generation.
+Aurum is an end-to-end, production-grade multimodal jewellery recommender system powered by **OpenAI CLIP**, **Google Gemini 2.5 Flash**, and **FAISS (Facebook AI Similarity Search)**. It enables instant visual similarity search, text query filtering, and hybrid visual-text constraint matching across retail product catalogs.
 
 ---
 
-## 🧭 High-Level Architecture
+## 📚 Complete Project Documentation Index
 
-The system operates in **three main stages**:
-
-1. **Client-Side Input (Frontend)**
-2. **Intelligent Analysis & Retrieval (Backend + AI)**
-3. **Response Generation & Display**
+| Document File | Topic / Target Audience | Description |
+| :--- | :--- | :--- |
+| 📖 **[DEVELOPER_SETUP_GUIDE.md](./DEVELOPER_SETUP_GUIDE.md)** | **Local Quickstart & Execution** | Step-by-step instructions to set up virtualenvs, install dependencies, run offline indexing, and launch backend & frontend servers locally. |
+| 🛡️ **[GATEWAY_AND_DEFENSIVE_LAYERS.md](./GATEWAY_AND_DEFENSIVE_LAYERS.md)** | **Security & Defensive Architecture** | Deep-dive documentation covering Gemini Gateway, Circuit Breakers, Aspect-ratio Letterboxing, Secondary tag safety valves, and Hybrid confidence formulas. |
+| 🏗️ **[ARCHITECTURE_README.md](./ARCHITECTURE_README.md)** | **Backend Architecture Reference** | Detailed technical post-mortem tracking the data flow from client Base64 ingestion to Gemini cognitive gateway, vector weighting, FAISS candidate retrieval, and 2-layer matrix re-ranking. |
+| 🧠 **[ML_PIPELINE_CONCEPTS.md](./ML_PIPELINE_CONCEPTS.md)** | **Machine Learning Concept Guide** | A formula-free conceptual explanation of latent space alignment, two-stage vector retrieval, and zero-shot taxonomy auto-annotation. |
 
 ---
 
-## 🔄 System Data Flow Diagram
+## ⚡ Quick System Overview
 
-```mermaid
-flowchart TD
-    A[User Interaction<br/>HeroSearch Component] --> B[Frontend Data Preparation]
-
-    B -->|Text Query| C[POST /api/search]
-    B -->|Image Upload → Base64| C
-    B -->|Multimodal Input| C
-
-    C --> D[API Layer<br/>server/api/endpoints.py]
-
-    D -->|Decode Base64| E[SearchEngine.search]
-
-    %% Intent Analysis
-    E --> F[Intent Analysis<br/>Gemini 2.5 Flash]
-    F -->|Validate Jewellery| F1[is_valid_jewellery]
-    F -->|Classify Intent| F2[Query Type]
-    F -->|Normalize Query| F3[Canonical Query]
-    F -->|Extract Attributes| F4[Material, Gemstone, Style]
-
-    %% Embedding
-    F3 --> G[CLIP Text Encoder]
-    B -->|Image| H[CLIP Image Encoder]
-
-    G --> I[Embedding Fusion]
-    H --> I
-
-    I -->|Weighted Vector| J[FAISS Vector Search]
-
-    %% Retrieval
-    J --> K[ANN Candidate Retrieval<br/>Top 20–50]
-
-    %% Post Processing
-    K --> L[Category Filtering]
-    L --> M[Re-Ranking<br/>Cosine Similarity]
-    M --> N[Confidence Scoring]
-
-    %% Response
-    N --> O[Metadata Retrieval]
-    O --> P[JSON Response]
-    P --> Q[Frontend Results Grid]
+```
+[ User Input: Text / Base64 Image ]
+                 │
+                 ▼
+ [ 1. Gemini Intent Gateway ]       <-- Strips noise & extracts structured JSON constraints
+                 │
+                 ▼
+ [ 2. Multimodal Vector Fusion ]    <-- Blends text & image into 512-dim L2-normalized vector
+                 │
+                 ▼
+ [ 3. Stage 1: FAISS RAM Search ]  <-- Sub-10ms candidate retrieval (Top 40)
+                 │
+                 ▼
+ [ 4. Stage 2: Category Filter ]   <-- Hard taxonomy filter (Pluralization normalized)
+                 │
+                 ▼
+ [ 5. Exact Matrix Re-Ranking ]    <-- Dense matrix dot product re-scoring
+                 │
+                 ▼
+ [ 6. Hydration & Response ]       <-- Returns top K product items to React UI
 ```
 
-## 📝 Detailed Data Flow Description
+---
 
-### 1. Data Ingestion (Offline Process)
-Before any search can happen, the system builds its "memory" (Index).
-- **Source**: Tanishq Jewellery Dataset (Images).
-- **Processing**:
-  1. **Image Loading**: Iterates through all valid images (`.jpg`, `.png`, etc.).
-  2. **Feature Extraction**: Passes each image through **CLIP (Contrastive Language-Image Pre-training)** to generate a 512-dimensional vector (embedding).
-  3. **Indexing**: These vectors are stored in a **FAISS (Facebook AI Similarity Search)** index for ultra-fast retrieval.
-  4. **Metadata Mapping**: A JSON map (`image_ids.json` & `metadata.json`) links vector IDs back to file paths and attributes (e.g., "Gold", "Necklace").
+## 📂 Project Repository Topology
 
-### 2. Runtime Search Flow (Online Process)
+```
+jwellery-Recomennder-System/
+├── README.md                      <-- Main Documentation Hub (This file)
+├── DEVELOPER_SETUP_GUIDE.md       <-- Local working & setup instructions
+├── ARCHITECTURE_README.md         <-- End-to-end backend technical flow
+├── ML_PIPELINE_CONCEPTS.md        <-- Machine learning theory & conceptual guide
+│
+├── data/                          <-- External Data Storage (Dataset, JSON, FAISS)
+│   ├── tanishq-jewellery-dataset/
+│   ├── tanishq_metadata.json
+│   └── faiss_index/
+│
+├── backend/                       <-- Clean FastAPI Backend Server
+│   ├── config.py
+│   ├── schemas.py
+│   ├── search_engine.py
+│   ├── routes.py
+│   ├── main.py
+│   └── pipeline_build/            <-- Offline build & indexing scripts
+│
+└── frontend/                      <-- React + Vite + TypeScript Client UI
+```
 
-#### Step A: User Input & Frontend
-- **User Action**: The user types "gold ring with ruby" or uploads an image of a ring.
-- **Frontend**: 
-  - Converts uploaded images to **Base64** strings.
-  - Packages the query + image + filters into a JSON payload.
-  - Sends a `POST /api/search` request to the backend.
+---
 
-#### Step B: Intent Normalization (The "Brain")
-- **Service**: Google Gemini 2.5 Flash.
-- **Input**: User's raw text and/or image.
-- **Action**: 
-  - **Validates**: Is this actually jewellery? (Rejects cars, faces, etc.)
-  - **Normalizes**: Rewrites vague queries (e.g., "I want a shiny red finger band") into canonical terms ("Gold ring with ruby gemstone").
-  - **Classifies**: Determines if the search is text-dominant, image-dominant, or multimodal.
+## 🚀 Quick Launch Command Summary
 
-#### Step C: Multimodal Embedding (The "Eyes")
-- **Service**: OpenAI CLIP Model.
-- **Action**:
-  - **Text**: The *rewritten canonical query* is converted into a 512-d vector.
-  - **Image**: If provided, the user's image is converted into a 512-d vector.
-  - **Fusion**: The system creates a single **Weighted Query Vector**.
-    - *Text Only*: 100% Text Vector.
-    - *Image Only*: 70% Image Vector + 30% Text Vector (if any).
-    - *Multimodal*: 60% Text + 40% Image (configurable weights).
+```bash
+# 1. Install & Build Offline Index (Run once)
+python backend/pipeline_build/run_all_builds.py
 
-#### Step D: Vector Retrieval (The "Memory")
-- **Service**: FAISS.
-- **Action**: 
-  - Uses the **Weighted Query Vector** to search the index.
-  - Retrieves the top ~50 closest vectors (Approximate Nearest Neighbors).
-  - These represent the most visually and semantically similar items in the database.
+# 2. Run Backend API Server (Port 8000)
+cd backend && python main.py
 
-#### Step E: Precision Refinement
-- **Filtering**: Removes items that don't match the hard category filter (e.g., if User selected "Earrings", remove "Necklaces").
-- **Re-Ranking**: Calculates the **Exact Cosine Similarity** between the query and the shortlist to ensure perfect ordering.
-- **Confidence Scoring**: Computes a final match score based on:
-  - Visual Similarity (Vector Dot Product).
-  - Metadata Match (e.g., Text says "Gold", metadata says "Gold" = Bonus).
-  - Image Quality.
-
-#### Step F: Response Construction
-- **Action**:
-  - Retrieves full details (Image URL, Name, Price, Description) for the top results.
-  - Generates a natural language summary (e.g., "I found these gold rings for you...").
-  - Returns a JSON response to the frontend.
+# 3. Run Frontend UI Client (Port 5173)
+cd frontend && npm run dev
+```

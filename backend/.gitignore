@@ -1,0 +1,44 @@
+# ===================================================================================
+# FASTAPI BACKEND GITIGNORE
+# ===================================================================================
+
+# Environment Variables & Secrets
+.env
+.env.*
+!.env.example
+*.env
+*.pem
+*.key
+
+# Python Bytecode & Cache
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+
+# Virtual Environments
+.venv/
+venv/
+env/
+ENV/
+
+# Testing & Linting Caches
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# HuggingFace & Torch Model Cache
+.cache/
+huggingface/
+
+# Generated FAISS Artifacts, Embeddings & Metadata
+faiss_index/
+*.npy
+*.index
+*.bin
+*.pkl
+*.pth
+*.pt
+*_metadata.json
