@@ -144,6 +144,7 @@ class SearchEngine:
         self._load_system_state()
         self._load_models()
         self._configure_gemini()
+        self._gemini_cache = {}
         
         self.initialized = True
         print("✅ Search Engine Pipeline Fully Initialized.")
@@ -222,7 +223,7 @@ class SearchEngine:
         try:
             genai.configure(api_key=api_key)
             # Candidate models in order of priority
-            candidate_models = [Config.GEMINI_MODEL, "gemini-1.5-flash", "gemini-2.0-flash-exp", "gemini-1.5-pro"]
+            candidate_models = [Config.GEMINI_MODEL, "gemini-2.5-flash", "gemini-2.0-flash", "gemini-flash-latest", "gemini-2.5-pro"]
             self.gemini_model = None
             
             for m_name in candidate_models:
@@ -233,10 +234,13 @@ class SearchEngine:
                             HarmCategory.HARM_CATEGORY_DANGEROUS_CONTENT: HarmBlockThreshold.BLOCK_NONE
                         }
                     )
-                    self.gemini_model = model_candidate
-                    self.gemini_model_name = m_name
-                    print(f"✅ Gemini Model configured successfully: {m_name}")
-                    break
+                    # Test generation to verify model works
+                    res = model_candidate.generate_content("Ping")
+                    if res and hasattr(res, "text"):
+                        self.gemini_model = model_candidate
+                        self.gemini_model_name = m_name
+                        print(f"✅ Gemini Model configured & verified successfully: {m_name}")
+                        break
                 except Exception:
                     continue
                     
@@ -256,6 +260,13 @@ class SearchEngine:
                 "attributes": {}
             }
 
+        # Check in-memory intent cache for identical query/image
+        img_info = f"{image.size}_{image.mode}" if image else "no_image"
+        cache_key = hashlib.md5((str(text) + img_info).encode()).hexdigest()
+        if hasattr(self, "_gemini_cache") and cache_key in self._gemini_cache:
+            print("  ⚡ [GEMINI INTENT CACHE HIT] Reusing verified intent analysis.")
+            return self._gemini_cache[cache_key]
+
         prompt_path = os.path.join(Config.BACKEND_DIR, "prompts", "gemini_gateway_prompt.txt")
         if os.path.exists(prompt_path):
             with open(prompt_path, "r", encoding="utf-8") as f:
@@ -265,7 +276,7 @@ class SearchEngine:
     You are an AI Security & Intent Gateway for a Luxury Jewellery Search Engine.
     1. STRICT SECURITY & CIRCUIT BREAKER RULE: Set "is_valid_jewellery": false for non-jewellery input.
     2. ALLOWED TAXONOMY VALUES: Match jewellery_type, metal_finish, stone_presence, design_motif, occasion strictly.
-    3. SKETCH VS PHOTO VS TEXT-IMAGE HANDOFF: Extract OCR for text-only images, design intent for sketches, and materials for real photos.
+    3. SKETCH VS PHOTO VS TEXT-IMAGE HANDOFF: Extract OCR for handwritten text inside images, design intent for sketches, and materials for real photos.
     4. TEXT & IMAGE REFINEMENT & FUSION RULES: Strip noise and fuse hybrid inputs into a 6-10 word rewritten_query.
     """
         
@@ -276,7 +287,7 @@ class SearchEngine:
             contents.append("User Image:")
             contents.append(image)
 
-        candidate_models = [getattr(self, 'gemini_model_name', Config.GEMINI_MODEL), "gemini-1.5-flash", "gemini-2.0-flash-exp", "gemini-1.5-pro"]
+        candidate_models = [getattr(self, 'gemini_model_name', Config.GEMINI_MODEL), "gemini-2.5-flash", "gemini-2.0-flash", "gemini-flash-latest"]
         
         for m_name in candidate_models:
             try:
@@ -286,7 +297,8 @@ class SearchEngine:
                     generation_config={
                         "response_mime_type": "application/json",
                         "temperature": 0.3
-                    }
+                    },
+                    request_options={"timeout": 5.0}
                 )
                 response_text = response.text.strip()
                 if response_text.startswith("```json"):
@@ -298,6 +310,8 @@ class SearchEngine:
                 if "is_jewellery" in result and "is_valid_jewellery" not in result:
                     result["is_valid_jewellery"] = result["is_jewellery"]
                 
+                if hasattr(self, "_gemini_cache"):
+                    self._gemini_cache[cache_key] = result
                 return result
             except Exception as err:
                 if "404" in str(err) or "not found" in str(err).lower():
@@ -311,7 +325,7 @@ class SearchEngine:
             "input_type": "text_only",
             "rewritten_query": text if text else "jewellery",
             "confidence": 0.85,
-            "reasoning": f"Curated top luxury recommendations from our catalog for '{text if text else 'jewellery'}'.",
+            "reasoning": "Gemini unavailable. Graceful fallback active.",
             "attributes": {}
         }
 
@@ -401,10 +415,24 @@ class SearchEngine:
         # Gemini Fallback Defense: If Gemini is unavailable/rate-limited, continue CLIP search gracefully
         if analysis.get('gemini_failed'):
             print("  ⚠️ Gemini Model unavailable or rate-limited. Activating Graceful Local CLIP Fallback.")
-            analysis['is_valid_jewellery'] = True
+            
+            # Emoji Translation Map for fallback
+            emoji_map = {"💍": "ring", "💎": "diamond", "📿": "necklace", "👑": "bridal jewellery", "✨": "shiny gold", "🌸": "floral motif", "🌺": "floral motif"}
+            translated_query = query_text or ""
+            for em, word in emoji_map.items():
+                if em in translated_query:
+                    translated_query = translated_query.replace(em, f" {word} ")
+            
+            # Domain check for fallback: verify if query overlaps with jewellery taxonomy terms
+            jewellery_terms = {"ring", "necklace", "earring", "bracelet", "pendant", "bangle", "choker", "mangalsutra", "anklet", "brooch", "cufflinks", "gold", "diamond", "silver", "jewellery", "jewelry", "gemstone", "ruby", "emerald", "sapphire", "pearl", "chain", "payal", "kangan"}
+            query_words = set(translated_query.lower().split()) if translated_query else set()
+            has_domain_overlap = bool(query_words & jewellery_terms) or (image_input is not None)
+            
+            analysis['is_valid_jewellery'] = has_domain_overlap
             analysis['input_type'] = 'text_only' if not image_input else ('image_text' if query_text else 'image_only')
-            analysis['rewritten_query'] = query_text if query_text else (category if category != 'All' else 'jewellery')
+            analysis['rewritten_query'] = translated_query.strip() if (translated_query.strip() and has_domain_overlap) else (category if category != 'All' else 'jewellery')
             analysis['attributes'] = {}
+            analysis['reasoning'] = f"I am an AI assistant specializing exclusively in fine luxury jewellery. '{query_text}' is not related to jewellery." if not has_domain_overlap else "Local CLIP Fallback active."
 
         print(f"  ├─ Is Valid Jewellery    : {analysis.get('is_valid_jewellery')}")
         print(f"  ├─ Input Type            : {analysis.get('input_type')}")
@@ -415,17 +443,24 @@ class SearchEngine:
         if not analysis.get('is_valid_jewellery', True):
              print("\n  ❌ SECURITY GATEWAY REJECTED QUERY: Content not related to jewellery.")
              random_results = self.get_random_items(limit=top_k, category=category)
-             reasoning = analysis.get('reasoning', 'Query seems unrelated to jewellery.')
+             rejection_text = analysis.get('reasoning') or f"I am an AI assistant specializing exclusively in fine luxury jewellery. '{query_text}' is not related to jewellery."
              return {
-                 "text": "The given content is not relevant to jewellery! Explore our curated collection below.",
+                 "text": rejection_text,
                  "items": random_results['items'],
                  "intent_info": analysis,
-                 "reasoning": reasoning
+                 "reasoning": rejection_text
              }
 
         final_query = analysis.get('rewritten_query', '')
         if category and category != "All" and category.lower() not in final_query.lower():
              final_query += f" {category}"
+
+        # Derive effective category filter from Gemini attributes if dropdown is 'All'
+        effective_category = category
+        if (not category or category == "All") and analysis.get('attributes'):
+            extracted_type = analysis['attributes'].get('jewellery_type')
+            if isinstance(extracted_type, str) and extracted_type and extracted_type.lower() not in ["other_jewellery", "jewellery", "all", "none"]:
+                effective_category = extracted_type.strip().lower()
 
         input_type = analysis.get('input_type', 'text_only')
         
@@ -438,8 +473,8 @@ class SearchEngine:
             
         weights = {
             "text_only": (1.0, 0.0),
-            "image_only": (0.5, 0.5),
-            "image_text": (0.5, 0.5)
+            "image_only": (0.4, 0.6) if final_query == "jewellery" else (0.7, 0.3),
+            "image_text": (0.75, 0.25)
         }
         w_text, w_img = weights.get(input_type, (1.0, 0.0))
         
@@ -458,7 +493,8 @@ class SearchEngine:
 
         # PHASE 3: FAISS VECTOR RETRIEVAL & STRICT CATEGORY FILTERING
         print("\n--- 🎯 [PHASE 3: FAISS VECTOR RETRIEVAL & CATEGORY FILTERING] ---")
-        retrieval_k = Config.RERANK_K * 2 if category != "All" else Config.RERANK_K
+        base_k = max(Config.RERANK_K, top_k * 2)
+        retrieval_k = base_k * 2 if effective_category != "All" else base_k
 
         scores, indices = self.faiss_index.search(
             np.array([final_emb]).astype("float32"),
@@ -472,28 +508,26 @@ class SearchEngine:
         for i in candidates:
              if i != -1 and i < len(self.metadata_store):
                   item_record = self.metadata_store[i]
-                  if category and category != "All":
-                       attributes = item_record.get('attributes', {})
-                       primary_type = attributes.get('jewellery_type', {}).get('primary', '').lower()
-                       secondary_types = [s.lower() for s in attributes.get('jewellery_type', {}).get('secondary', [])]
-                       img_id = item_record.get('id', '').lower()
-                       
-                       category_core = category.lower()
-                       if category_core.endswith('s') and len(category_core) > 1: 
-                           category_core = category_core[:-1]
-                       
-                       # Strict check: Category keyword MUST exist in primary, secondary, or item filename!
-                       is_match = (
-                           category_core in primary_type or 
-                           any(category_core in s for s in secondary_types) or 
-                           category_core in img_id
-                       )
-                       if not is_match:
-                           continue
+                  if effective_category and effective_category != "All":
+                      attributes = item_record.get('attributes', {})
+                      primary_type = attributes.get('jewellery_type', {}).get('primary', '').lower().strip()
+                      img_id = item_record.get('id', '').lower()
+                      
+                      category_core = effective_category.lower().strip()
+                      if category_core.endswith('s') and len(category_core) > 1: 
+                          category_core = category_core[:-1]
+                      
+                      # Strict exact check: Must match primary_type OR exact path folder name
+                      # This prevents substring leakage like "ring" matching "earring" or noisy secondary tags
+                      path_parts = [p.lower() for p in img_id.replace('\\', '/').split('/')]
+                      is_match = (primary_type == category_core) or (category_core in path_parts)
+                      
+                      if not is_match:
+                          continue
                   valid_candidates.append(i)
 
         print(f"  ├─ FAISS Candidates Retrieved : {len(candidates)}")
-        print(f"  ├─ Category Filter Requested  : '{category}'")
+        print(f"  ├─ Category Filter Applied    : '{effective_category}' (Requested: '{category}')")
         print(f"  └─ Valid Filtered Candidates  : {len(valid_candidates)} items (Filtered Out: {len(candidates) - len(valid_candidates)})")
 
         if not valid_candidates:
@@ -529,7 +563,12 @@ class SearchEngine:
             conf_metrics = self._calculate_confidence(final_emb, result_emb, attributes, final_query)
             overall_conf = (0.8 * conf_metrics['overall']) + (0.2 * gemini_conf)
             
-            jewellery_type = attributes.get('jewellery_type', {}).get('primary', 'Jewellery').capitalize()
+            path_parts = [p for p in image_path.replace('\\', '/').split('/') if p]
+            folder_type = path_parts[-2].capitalize() if len(path_parts) >= 2 else 'Jewellery'
+            
+            raw_primary = attributes.get('jewellery_type', {}).get('primary', '').capitalize()
+            jewellery_type = raw_primary if raw_primary and raw_primary.lower() in folder_type.lower() else folder_type
+
             metal = attributes.get('metal_finish', {}).get('primary', 'Gold').replace('_', ' ').capitalize()
             stone = attributes.get('stone_presence', {}).get('primary', 'Gemstone').replace('_', ' ').capitalize()
             motif = attributes.get('design_motif', {}).get('primary', 'Design').replace('_', ' ').capitalize()

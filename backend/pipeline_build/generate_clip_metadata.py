@@ -30,55 +30,8 @@ if BACKEND_ROOT not in sys.path:
 
 from config import Config
 
-# Prompt-Engineered Natural Language Templates aligned with CLIP's WebText Pre-training
-CLIP_PROMPT_MAP = {
-    "jewellery_type": {
-        "ring": "a photo of a jewellery ring worn on a finger",
-        "necklace": "a photo of a gold necklace or chain worn around the neck",
-        "earring": "a photo of a pair of dangling or stud earrings",
-        "bracelet": "a photo of a wrist bracelet or wristband jewellery",
-        "pendant": "a photo of a pendant charm hanging from a chain",
-        "bangle": "a photo of traditional gold bangles or kangan worn on the wrist",
-        "choker": "a photo of a tight choker necklace worn high on the neck",
-        "mangalsutra": "a photo of an Indian mangalsutra black beads necklace",
-        "anklet": "a photo of an anklet or payal worn around the ankle",
-        "brooch": "a photo of a brooch pin ornament attached to clothing",
-        "cufflinks": "a photo of luxury metal cufflinks for shirt cuffs"
-    },
-    "metal_finish": {
-        "yellow_gold": "a photo of shiny yellow gold metal jewellery",
-        "rose_gold": "a photo of pink rose gold metal jewellery",
-        "white_gold": "a photo of silver white gold metal jewellery",
-        "platinum": "a photo of pure platinum metal jewellery",
-        "two_tone": "a photo of dual tone yellow and white gold combined jewellery",
-        "antique_finish": "a photo of dark antique vintage gold jewellery",
-        "silver": "a photo of sterling silver metal jewellery"
-    },
-    "stone_presence": {
-        "diamond": "a photo of jewellery studded with clear sparkling diamonds",
-        "gemstone": "a photo of jewellery crafted with colorful gemstones",
-        "ruby": "a photo of jewellery set with red ruby gemstones",
-        "emerald": "a photo of jewellery set with green emerald gemstones",
-        "sapphire": "a photo of jewellery set with blue sapphire gemstones",
-        "pearl": "a photo of jewellery adorned with natural pearls",
-        "plain_metal": "a photo of solid smooth gold metal without any stones"
-    },
-    "design_motif": {
-        "floral": "a photo of jewellery featuring flower and leaf floral design patterns",
-        "geometric": "a photo of modern clean geometric shape line jewellery",
-        "traditional": "a photo of intricate ornate traditional royal heritage jewellery",
-        "minimalist": "a photo of thin subtle minimalist simple contemporary jewellery",
-        "abstract": "a photo of abstract modern artistic jewellery design",
-        "peacock": "a photo of Indian peacock motif jewellery design",
-        "bridal": "a photo of grand wedding bridal jewellery set"
-    },
-    "occasion": {
-        "bridal": "a photo of heavy grand wedding bridal jewellery set",
-        "festive": "a photo of glamorous festive celebration party jewellery",
-        "daily_wear": "a photo of simple casual lightweight daily wear jewellery",
-        "office": "a photo of professional subtle office wear jewellery"
-    }
-}
+# Use centralized Prompt-Engineered Natural Language Templates from Config
+CLIP_PROMPT_MAP = Config.CLIP_PROMPT_MAP
 
 def generate_metadata():
     print("🚀 Starting Standalone Prompt-Engineered CLIP Metadata Generation...")
