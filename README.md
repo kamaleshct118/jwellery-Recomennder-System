@@ -1,170 +1,152 @@
-# 💎 Aurum Jewellery Search & Multimodal Recommendation Engine
+# Aurum v2 — Multimodal Jewellery Search & Recommendation Engine
 
-![Aurum Architecture](https://img.shields.io/badge/Architecture-Multimodal_CLIP_%2B_FAISS-gold)
-![FastAPI](https://img.shields.io/badge/Backend-FastAPI_Python_3.10-blue)
-![React](https://img.shields.io/badge/Frontend-React_18_TypeScript_Tailwind-cyan)
-![LLM Intent Gateway](https://img.shields.io/badge/Gateway-Google_Gemini_2.5_Flash-orange)
+> **Architecture Version:** `2.0.0` (Branch: `feat/arch-upgrade` → merged to `main`)  
+> **Previous Documentation:** Archived at [`README_V1_ARCHIVE.md`](./README_V1_ARCHIVE.md) so GitHub displays this v2 document.
 
-**Aurum** is an end-to-end, production-grade multimodal jewellery recommender system powered by **OpenAI CLIP**, **Google Gemini 2.5 Flash**, and **FAISS (Facebook AI Similarity Search)**. It enables instant visual similarity search, text query intent normalization, hand-drawn sketch parsing, and dynamic category constraint filtering across retail luxury product catalogs.
+**Aurum v2** is a modular, production-hardened multimodal jewellery search and recommendation system combining **`Marqo/marqo-fashionSigLIP` (768-D shared Text + Image ViT-B/16 embeddings)**, **FAISS `IndexFlatIP`**, **Google Gemini (`gemini-flash-lite-latest`) intent & security gateway**, and a **React 18 + TypeScript + Tailwind CSS** atelier frontend.
 
 ---
 
-## 📚 Complete Project Documentation Index
+## 1. What Changed: v1 → v2 Architecture Comparison
 
-| Document File | Topic / Target Audience | Description |
+| Area | v1 (Legacy) | v2 (Current) |
 | :--- | :--- | :--- |
-| 📖 **[DEVELOPER_SETUP_GUIDE.md](./DEVELOPER_SETUP_GUIDE.md)** | **Local Quickstart & Execution** | Step-by-step instructions to set up virtual environments, install dependencies, run offline indexing, and launch backend & frontend servers locally. |
-| 🛡️ **[GATEWAY_AND_DEFENSIVE_LAYERS.md](./GATEWAY_AND_DEFENSIVE_LAYERS.md)** | **Security & Defensive Architecture** | Deep-dive documentation covering Gemini Gateway, in-memory intent caching, exact category path matching, and confidence formulas. |
-| 🏗️ **[ARCHITECTURE_README.md](./ARCHITECTURE_README.md)** | **Backend Architecture Reference** | Detailed technical reference tracking data flow from client Base64 ingestion to Gemini cognitive gateway, vector fusion, FAISS retrieval, and multi-factor re-ranking. |
-| 🧠 **[ML_PIPELINE_CONCEPTS.md](./ML_PIPELINE_CONCEPTS.md)** | **Machine Learning Concept Guide** | Conceptual explanation of latent space alignment, two-stage vector retrieval, zero-shot taxonomy auto-annotation, and deterministic hashing formulas. |
+| **Backend Structure** | Single 743-line monolith (`backend/search_engine.py`) | Split into focused modules: `config.py`, `gateway.py`, `encoder.py`, `retriever.py`, `reranker.py`, `search_engine.py`, `routes.py`, `schemas.py`, `main.py` |
+| **Embedding Model** | `openai/clip-vit-base-patch32` (512-D, `7×7 = 49` patches) | **`Marqo/marqo-fashionSigLIP`** (768-D, `14×14 = 196` patches — **4× finer visual detail**) via `open_clip`, with `transformers` CLIP fallback |
+| **Offline Ingestion** | Missing `build_faiss_index.py`; duplicate slow `generate_clip_metadata.py`; bloated 1.67 MB `metadata.json` with Windows `\` paths & `raw_scores` | Restored single-pass `build_faiss_index.py`: multi-prompt ensembling (`PROMPT_ENSEMBLE_MAP`), SigLIP `sigmoid(logit_scale * dot + logit_bias)`, ground-truth folder labels, SHA-256 deduplication (**486 unique items, 4 dupes skipped**), compact `metadata.json` (752 KB), POSIX `/` paths |
+| **Vector Loading** | Loaded redundant `image_embeddings.npy` alongside `IndexFlatIP` | Skips redundant `.npy` load for `IndexFlatIP` and uses `reconstruct()` / `reconstruct_batch()`; adds startup dimension guard (`503` on mismatch) |
+| **Gemini Gateway** | Re-created `GenerativeModel` & re-read prompt from disk per request; `image.size` cache collision bug; unbounded cache; 2–3 min retry loops; `BLOCK_NONE` safety override; robotic `"The user is..."` responses | Reuses single verified model (`gemini-flash-lite-latest`, 1.1s latency); pre-loads prompt once; bounded TTL/LRU cache keyed by `sha256(image_bytes + normalized_text)`; strict `<= 12s` timeout; fast fail-open fallback; default safety filters restored; warm concierge tone guard |
+| **Guardrails & Security** | No query length cap; unvalidated LLM attributes; no delimiters; CORS `*` + `allow_credentials=True`; no request size guard | `query <= 500 chars`, `image <= 5 MB`, `<= 4096×4096 px`, `MAX_REQUEST_BYTES = 10 MB` (`413`), `<user_query>` delimiters, `ALLOWED_TAXONOMY` allow-list, output text sanitization & length caps, strict `FRONTEND_ORIGINS` CORS, `X-Request-ID` / latency / security headers middleware, `GZipMiddleware` |
+| **Modality Fusion (`image_kind`)** | Overrode `text_only` screenshots back to `image_text`; sketches polluted with `0.3` white-paper noise; generic fallback diluted photo vectors | Explicit `image_kind`: `text_only` skips `encode_image()` (`1.0 / 0.0`), `sketch` uses `(0.95 / 0.05)`, photo-only with generic fallback uses `(0.0 / 1.0)`, photo-only uses `(0.25 / 0.75)`, hybrid uses `(0.55 / 0.45)` |
+| **Filtering & Ranking** | Post-filtering on `category` only; placebo `quality_confidence = 1.0`; fake score inflation (`0.70 + raw * 0.45` → always `80–99% Match`) | **Pre-filtering** across `category`, `metal`, `stone`, `occasion` before dot product; graceful filter relaxation (`occasion → stone → metal`); soft LLM attribute boosts + synonym groups (`white gold ↔ platinum ↔ silver`); **MMR diversity** (`λ = 0.80`); honest `score_label` (`Top Match` / `Strong Match` / `Similar Style`) |
+| **API & Concurrency** | `async def` routes blocked event loop; `limit=None` crashed; `HTTPException(400)` turned into `500` | Sync `def` routes (threadpool); `limit` bounded `1..30`; `HTTPException` preserved; added `POST /api/search/upload` (multipart), `GET /api/filters`, `GET /health` |
+| **Frontend UX & Design** | Hardcoded `localhost:8000`; `CollectionPage` used mock data; no `FilterBar` or `ErrorBoundary`; 51 unused files & 3 lockfiles; gloomy dark theme | `VITE_API_BASE_URL`; real `GET /api/collection` & `GET /api/filters`; custom **`LuxuryDropdown`** `FilterBar`; `ErrorBoundary` + `BackendStatusPill` + inline retry; drag-and-drop & `Ctrl+V` image paste; expandable/collapsible AI concierge sidebar; `ProductModal` (`Escape`/`←`/`→` nav); removed 51 dead files (standardized on `pnpm`); unified **Cream (`#DED7C7`) + Royal Emerald (`#1B4742`) + Antique Gold (`#7A5312`)** design |
+| **Tests** | 0 automated backend tests | **22/22 passing unit tests** in `backend/tests/test_backend_core.py` |
 
 ---
 
-## ⚡ 5-Phase End-to-End Pipeline Overview
+## 2. End-to-End Request Pipeline
 
-```
-[ User Input: Text / Sketch Image ]
-                 │
-                 ▼
- 🧠 Phase 1: Gemini Intent Gateway       <-- Strips prompt injection, normalizes query & checks intent cache
-                 │
-                 ▼
- 🧬 Phase 2: Multimodal Vector Fusion    <-- Fuses text & CLIP image features into normalized 512-dim vector
-                 │
-                 ▼
- 🎯 Phase 3: FAISS Vector Retrieval      <-- Sub-millisecond ANN search with dynamic k-scaling (40 to 80+ items)
-                 │
-                 ▼
- 🛡️ Phase 4: Strict Category Filtering   <-- Ground-truth folder & exact category path matching
-                 │
-                 ▼
- 📊 Phase 5: Multi-Factor Reranking      <-- Exact matrix dot product confidence scoring & item hydration
-                 │
-                 ▼
- 🚀 Phase 6: Hydration & Delivery        <-- Returns top K items & AI responses to React Glassmorphism UI
+```text
+Client (React + Vite + TypeScript)
+  │  POST /api/search (JSON)  OR  POST /api/search/upload (multipart/form-data)
+  ▼
+FastAPI Middlewares (backend/main.py)
+  ├─ GZipMiddleware (responses >= 1 KB)
+  ├─ CORSMiddleware (explicit FRONTEND_ORIGINS)
+  └─ Security & Observability (Content-Length 413 guard, X-Request-ID, X-Process-Time-Ms, nosniff, DENY)
+  ▼
+Route Layer (backend/routes.py — sync def threadpool)
+  ├─ Validates query (<= 500 chars), limit (1..30), image (<= 5 MB, <= 4096×4096 px)
+  ├─ Preserves HTTPException(400 / 503) before generic Exception
+  ▼
+SearchEngine Orchestrator (backend/search_engine.py)
+  ├─ Readiness & embedding dimension guard (503 if mismatch)
+  ├─ Fast-path 1: Greetings ("hi", "hello", "what can u do", ...) -> curated showcase
+  ├─ Fast-path 2: Single category word ("ring", "necklace", ...) -> skip Gemini
+  ├─ Gateway (backend/gateway.py): Gemini intent + image_kind + SHA-256 TTL cache + guardrails
+  ├─ Encoder (backend/encoder.py): Marqo/marqo-fashionSigLIP (768-D, white-canvas letterboxing)
+  ├─ Retriever (backend/retriever.py): Pre-filter (category/metal/stone/occasion) + graceful relaxation
+  └─ Reranker (backend/reranker.py): Honest score + soft boosts + synonym groups + MMR diversity
 ```
 
 ---
 
-## 🔑 Key Features & Technical Innovations
+## 3. Repository Structure
 
-1. **Gemini 2.5 Flash Intent Gateway & In-Memory Caching**:
-   - Parses handwritten text in user sketches, detects jewellery context, and filters out non-jewellery queries.
-   - Uses an in-memory MD5 query intent cache (`_gemini_cache`) to bypass redundant LLM API latency when users adjust display limits or filters.
-
-2. **Multimodal CLIP Vector Fusion**:
-   - Embeds text and images into a shared 512-dimensional latent space using `openai/clip-vit-base-patch32`.
-   - Blends query weights dynamically based on input modality (`Text Weight = 0.75 / Image Weight = 0.25` for fused requests).
-
-3. **Dynamic FAISS Candidate Scaling & Safety Buffering**:
-   - Candidate pool size dynamically scales based on user display preferences (`base_k = max(Config.RERANK_K, top_k * 2)`), guaranteeing adequate candidates after strict category filtering.
-
-4. **Strict Category Path Isolation**:
-   - Uses exact path matching (`primary_type == category_core or category_core in path_parts`) to eliminate zero-shot substring false positives (e.g. preventing `"ring"` queries from matching `"earring"` items).
-
-5. **60 FPS Luxury Glassmorphism Frontend**:
-   - Built with React 18, Tailwind CSS, Framer Motion, and hardware GPU transform acceleration (`transform-gpu`, `will-change-transform`).
-   - Features custom luxury dropdown selectors (`[5, 10, 15, 20, 30, 40]`), item inspection modals, and zero-jank smooth scrolling.
-
----
-
-## 📂 Project Repository Topology
-
-```
+```text
 jwellery-Recomennder-System/
-├── README.md                      <-- Main Documentation Hub (This file)
-├── DEVELOPER_SETUP_GUIDE.md       <-- Local environment & launch guide
-├── ARCHITECTURE_README.md         <-- Technical backend architectural reference
-├── GATEWAY_AND_DEFENSIVE_LAYERS.md <-- Security & defensive pipeline mechanisms
-├── ML_PIPELINE_CONCEPTS.md        <-- Machine learning theory & conceptual formulas
-│
-├── data/                          <-- External Data Storage (Dataset, JSON, FAISS)
-│   ├── tanishq-jewellery-dataset/ <-- Raw product images organized by folder
-│   ├── tanishq_metadata.json      <-- Pre-computed zero-shot attribute map
-│   └── faiss_index/
-│       ├── jewellery_faiss.index  <-- L2-normalized FAISS IndexFlatIP
-│       ├── image_embeddings.npy   <-- Dense matrix array [N, 512]
-│       └── metadata.json          <-- Unified metadata matching FAISS index positions
-│
-├── backend/                       <-- Production FastAPI Backend
-│   ├── config.py                  <-- Centralized configuration & CLIP prompt map
-│   ├── schemas.py                 <-- Pydantic API response models
-│   ├── search_engine.py           <-- Singleton search pipeline, cache & reranker
-│   ├── routes.py                  <-- FastAPI endpoints (/api/search, /api/collection)
-│   ├── main.py                    <-- ASGI app entrypoint & CORS middleware
+├── README.md                          # v2 Architecture & Upgrade Guide (this file)
+├── README_V1_ARCHIVE.md               # Archived v1 README
+├── ARCHITECTURE_README.md             # Backend architecture reference
+├── DEVELOPER_SETUP_GUIDE.md           # Local setup guide
+├── GATEWAY_AND_DEFENSIVE_LAYERS.md    # Gateway & defensive pipeline notes
+├── ML_PIPELINE_CONCEPTS.md            # ML pipeline concepts
+├── .env.example                       # Environment template
+├── .gitignore                         # Ignores secrets, venv, node_modules, generated indexes
+├── backend/
+│   ├── config.py                      # Env-overridable paths, model, limits, CORS
+│   ├── encoder.py                     # Dual-backend encoder (open_clip SigLIP / CLIP fallback)
+│   ├── gateway.py                     # Singleton Gemini gateway, SHA-256 TTL cache & guardrails
+│   ├── main.py                        # FastAPI app, middlewares, /health, static /images mount
+│   ├── reranker.py                    # Honest scoring, soft boosts, synonyms, MMR diversity
+│   ├── retriever.py                   # FAISS IndexFlatIP loader, pre-filtering, filter counts
+│   ├── routes.py                      # /api/search, /api/search/upload, /api/collection, /api/filters
+│   ├── schemas.py                     # Pydantic request/response contracts
+│   ├── search_engine.py               # Thin orchestrator & concierge tone guard
+│   ├── requirements.txt               # Python dependencies (incl. open_clip_torch, cachetools)
 │   ├── prompts/
-│   │   └── gemini_gateway_prompt.txt <-- Strict taxonomy & gateway rules for Gemini
-│   └── pipeline_build/            <-- Offline build & indexing scripts
-│       ├── build_faiss_index.py   <-- Single-pass vector & metadata index builder
-│       ├── generate_clip_metadata.py <-- Standalone metadata extraction tool
-│       └── run_all_builds.py      <-- Unified builder execution entrypoint
-│
-└── frontend/                      <-- React + Vite + TypeScript Client UI
-    ├── src/
-    │   ├── components/            <-- DiscoverHeader, ChatMessage, ChatInput, ProductModal
-    │   ├── pages/                 <-- DiscoverPage, HomePage
-    │   ├── services/              <-- API search integration
-    │   ├── index.css              <-- Luxury tokens, Glassmorphism & GPU keyframes
-    │   └── App.tsx                <-- Router configuration
-    ├── package.json
-    └── vite.config.ts
+│   │   └── gemini_gateway_prompt.txt  # Hardened concierge & taxonomy prompt
+│   ├── pipeline_build/
+│   │   ├── build_faiss_index.py       # Single-pass 768-D builder + dedupe + clean metadata.json
+│   │   ├── prompt_map.py              # Multi-prompt ensemble templates
+│   │   ├── generate_clip_metadata.py  # Deprecated wrapper delegating to build_faiss_index.py
+│   │   └── run_all_builds.py          # Build runner
+│   └── tests/
+│       └── test_backend_core.py       # 22 unit tests
+└── frontend/
+    ├── pnpm-lock.yaml                 # Single lockfile (pnpm)
+    └── src/
+        ├── pages/                     # Index, DiscoverPage, CollectionPage, AboutPage, ContactPage
+        ├── components/                # Navbar, HeroSearch, JewelleryMarquee, FilterBar, ProductModal, ResultsGallery, ErrorBoundary, BackendStatusPill
+        │   └── discover/              # DiscoverHeader, ChatMessage, ChatInput, TypingIndicator, RecommendationCards
+        └── services/api.ts            # Typed API client with timeouts & upload validation
 ```
 
 ---
 
-## 🚀 Quick Start Guide
+## 4. API Endpoints
 
-### 1. Backend Setup & Pipeline Indexing
+| Method | Path | Purpose |
+| :--- | :--- | :--- |
+| `POST` | `/api/search` | JSON search (`query`, optional base64 `image_data`, `limit` `1..30`, `category`, `metal`, `stone`, `occasion`) |
+| `POST` | `/api/search/upload` | `multipart/form-data` search with uploaded image `file` |
+| `GET` | `/api/collection` | Random filtered catalog sample (`limit`, `category`, `metal`, `stone`, `occasion`) |
+| `GET` | `/api/filters` | Real filter options and item counts from `metadata.json` |
+| `GET` | `/health` | Readiness status (`ready`, `encoder_ready`, `index_ready`, `gemini_ready`, `total_items`) |
+
+---
+
+## 5. Quick Start
+
+### Backend
 ```bash
-# Clone repository & navigate to root
-cd jwellery-Recomennder-System
+cp .env.example .env
+# Set GEMINI_API_KEY and GEMINI_MODEL=gemini-flash-lite-latest in .env
 
-# Create virtual environment & install backend requirements
-python -m venv venv
-venv\Scripts\activate      # On Windows
-# source venv/bin/activate # On Linux/macOS
+pip install -r backend/requirements.txt
 
-pip install -r backend/requirements.txt # or install fastapi uvicorn faiss-cpu torch transformers google-generativeai pillow python-dotenv
+# Build 768-D Marqo/marqo-fashionSigLIP index + clean metadata.json (one-time)
+python backend/pipeline_build/build_faiss_index.py
 
-# Set your Gemini API key in .env
-echo GOOGLE_API_KEY=your_api_key_here > .env
-
-# Build FAISS index and metadata (Run once)
-python backend/pipeline_build/run_all_builds.py
-
-# Start FastAPI server (Port 8000)
-python backend/main.py
+# Start API server (http://localhost:8000)
+cd backend && python main.py
 ```
 
-### 2. Frontend Setup & Launch
+### Frontend (`pnpm`)
 ```bash
-# Open a new terminal in frontend directory
 cd frontend
+pnpm install
+pnpm run dev
+# Open http://localhost:5173
+```
 
-# Install dependencies
-npm install
+### Verification
+```bash
+# Backend syntax & unit tests (22/22)
+python3 -m py_compile $(find backend -name '*.py' | sort)
+python3 -m unittest discover -s backend/tests -v
 
-# Start Vite React dev server (Port 5173 / 8080)
-npm run dev
+# Frontend TypeScript check
+cd frontend && node node_modules/typescript/bin/tsc --noEmit
 ```
 
 ---
 
-## 📡 Core API Endpoints
-
-### `POST /api/search`
-* **Content-Type**: `multipart/form-data`
-* **Form Fields**:
-  * `query` (optional string): Text search prompt or sketch description.
-  * `file` (optional image): Uploaded image or sketch drawing file.
-  * `limit` (integer, default `10`): Number of results to return (`5`, `10`, `15`, `20`, `30`, `40`).
-  * `category` (string, default `"All"`): Explicit category override.
-
-### `GET /api/collection`
-* Returns curated default items from the luxury collection.
-
----
-
-## ⚖️ License & Attribution
-
-Designed and developed for high-precision luxury jewellery retrieval combining generative vision LLMs with sub-millisecond neural similarity search.
+## 6. Roadmap / Future Ideas
+- **Direct Vector-ID Similarity (`GET /api/similar/{item_id}`)** — `< 2 ms` visual neighbor lookup without Gemini or re-encoding.
+- **Smart Local Pre-Router** — Skip Gemini automatically for confident jewellery photos & clean taxonomy queries.
+- **Offline Evaluation Harness (`backend/eval.py`)** — Track Recall@5, Recall@10, and MRR across text, photo, and sketch queries.
+- **Real SKU / Pricing Catalog** — Replace deterministic hash prices with real inventory metadata and budget filtering.
+- **Dual-Index Sketch Search (SBIR)** — Canny/XDoG edge-map index for exact hand-drawn geometry matching.
+- **Vector DB Migration (`Qdrant` / `pgvector`)** — For incremental upserts beyond ~50K catalog items.

@@ -17,7 +17,12 @@ export interface JewelleryItem {
   material: string;
   gemstone?: string;
   confidence?: number;
-  metadata?: any;
+  score_label?: string;
+  raw_score?: number;
+  metal?: string;
+  stone?: string;
+  occasion?: string;
+  metadata?: Record<string, any>;
 }
 
 export const jewelleryItems: JewelleryItem[] = [

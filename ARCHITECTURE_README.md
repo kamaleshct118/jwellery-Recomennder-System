@@ -1,14 +1,32 @@
 # Backend Architecture & End-to-End System Flow: Aurum Recommender Engine
 
-> **Document Identifier**: `ARCHITECTURE_README.md`  
-> **Focus**: Developer System Reference (Backend Operations Only)  
-> **Note**: Complex math formulas have been removed in favor of intuitive, step-by-step visual flows.
+> **Document**: `ARCHITECTURE_README.md`  
+> **Scope**: Modular FastAPI Backend (`backend/`)  
+> **Dataset**: 490 images (`necklace`: 301, `ring`: 189) under `data/tanishq-jewellery-dataset/Jewellery_Data/`
 
 ---
 
-## 1. System Memory & Startup State
+## 1. Modular Backend Architecture
 
-Before any search happens, the server initializes state in RAM and VRAM during startup (`backend/main.py`).
+The backend is organized into focused single-responsibility modules orchestrated by `search_engine.py`:
+
+| Module | Responsibility |
+| :--- | :--- |
+| `backend/config.py` | Centralizes paths, `CLIP_MODEL`, `DEVICE`, upload limits (`MAX_IMAGE_BYTES`, `MAX_IMAGE_DIMENSION`), `GEMINI_MODEL`, `GEMINI_TIMEOUT`, cache settings, and `FRONTEND_ORIGINS`. |
+| `backend/gateway.py` | Manages a single reused Google Gemini `GenerativeModel` (`gemini-2.5-flash`), pre-loads `prompts/gemini_gateway_prompt.txt`, maintains a bounded TTL/LRU cache keyed by `sha256(image_bytes + normalized_text)`, and enforces `<= 12.0s` timeouts. |
+| `backend/encoder.py` | `QueryEncoder` loads CLIP (`openai/clip-vit-base-patch32`), honors `Config.DEVICE` with safe CPU fallback, pads images to square (`_pad_to_square`), and outputs L2-normalized 512-dim embeddings. |
+| `backend/retriever.py` | `CatalogRetriever` loads `jewellery_faiss.index` and `metadata.json`, normalizes IDs to POSIX `/`, skips redundant `image_embeddings.npy` when `IndexFlatIP` is active, pre-filters before dot-product scoring, and computes real catalog counts for `/api/filters`. |
+| `backend/reranker.py` | Computes honest uninflated scores (`calculate_honest_score`), matches normalized multi-word phrases, ignores noisy `secondary` tags, assigns `score_label`, and deterministically hydrates `JewelleryItem` objects (`hydrate_item`). |
+| `backend/search_engine.py` | Thin singleton orchestrator (`SearchEngine`) handling greeting/category fast-paths, `image_kind`-aware fusion weights, pre-filtered retrieval, and reranking. |
+| `backend/schemas.py` | Pydantic models: `SearchRequest`, `JewelleryItem`, `SearchResponse`, `HealthResponse`, `FilterOption`, `FilterOptionsResponse`. |
+| `backend/routes.py` | Sync `def` FastAPI router exposing `POST /api/search`, `POST /api/search/upload`, `GET /api/collection`, and `GET /api/filters`. |
+| `backend/main.py` | ASGI entrypoint configuring logging, lifespan startup, strict CORS (`FRONTEND_ORIGINS`), static `/images` mount, and `GET /health`. |
+
+---
+
+## 2. Server Memory Topology on Startup
+
+During FastAPI lifespan startup (`backend/main.py`), `search_engine.initialize()` loads:
 
 ```
 ===================================================================================
@@ -16,256 +34,178 @@ Before any search happens, the server initializes state in RAM and VRAM during s
 ===================================================================================
 
   [ GPU VRAM / CPU RAM ]
-  └── CLIP Neural Network Model (openai/clip-vit-base-patch32)
-      ├── Text Encoder Weights  (~300 MB)
-      └── Vision Encoder Weights (~300 MB)
+  └── QueryEncoder (backend/encoder.py)
+      └── openai/clip-vit-base-patch32 (Text + Vision encoders)
 
   [ SYSTEM RAM ]
-  ├── 1. FAISS Index (jewellery_faiss.index)
-  │      └── Pre-computed vector graph for fast nearest-neighbor search.
+  ├── CatalogRetriever (backend/retriever.py)
+  │   ├── FAISS Index (data/faiss_index/jewellery_faiss.index — IndexFlatIP)
+  │   │   └── Vectors accessed directly via reconstruct() / reconstruct_batch();
+  │   │       image_embeddings.npy is skipped when index is IndexFlatIP.
+  │   └── Metadata Store (data/faiss_index/metadata.json)
+  │       └── 490 records with POSIX '/' IDs aligned 1:1 with FAISS row indices.
   │
-  ├── 2. Dense Vector Array (image_embeddings.npy)
-  │      └── Full raw numerical matrix used for exact re-ranking.
-  │
-  └── 3. Unified Metadata Array (data/faiss_index/metadata.json)
-         └── Product details catalog & taxonomy tags (indexed O(1) by vector row position).
+  └── GeminiGateway (backend/gateway.py)
+      ├── Single reused GenerativeModel (default: gemini-2.5-flash)
+      ├── Pre-loaded system prompt (backend/prompts/gemini_gateway_prompt.txt)
+      └── Bounded TTL/LRU cache (default: 256 entries, 600s TTL, SHA-256 keyed)
 ===================================================================================
 ```
 
 ---
 
-## 2. Ingestion Boundary & Payload Decoding
+## 3. Request Ingestion & Validation (`backend/routes.py`)
 
-When a request arrives at `POST /api/search` (`backend/api/endpoints.py`), the raw payload is ingested and sanitized.
+All endpoints are synchronous `def` functions so FastAPI executes blocking PyTorch, FAISS, and Gemini calls in its threadpool without blocking the asyncio event loop.
 
-```
-                  [ STEP 1: INCOMING REQUEST PAYLOAD ]
-                                   │
-                                   ▼
-        +----------------------------------------------------+
-        |  Raw JSON Payload:                                 |
-        |  - query: "gold ring with ruby" (text or empty)    |
-        |  - image_base64: "data:image/..." (base64 or null) |
-        |  - category: "Rings" (optional filter)             |
-        |  - top_k: 20 (number of results requested)         |
-        +----------------------------------------------------+
-                                   │
-                                   ▼
-                  [ STEP 2: IMAGE DECODING PROCESS ]
-                                   │
-            ┌──────────────────────┴──────────────────────┐
-            │ Is image_base64 string present?              │
-            └──────────────────────┬──────────────────────┘
-                   │                                │
-                  YES                               NO
-                   │                                │
-                   ▼                                ▼
-       1. Strip "data:image/..." header    Keep image object = None
-       2. Decode Base64 into raw bytes     Proceed with text query
-       3. Convert bytes to PIL Image (RGB)
-```
+Two search endpoints feed a shared `_execute_search()` helper:
+
+1. **`POST /api/search`** (`application/json`)
+   - Accepts `SearchRequest`: `{ query, image_data, limit (1..50), category, metal, stone, occasion }`.
+   - If `image_data` (Base64) is provided, checks encoded length before decoding and validates raw bytes.
+2. **`POST /api/search/upload`** (`multipart/form-data`)
+   - Accepts `query`, `file` (`UploadFile`), `limit`, `category`, `metal`, `stone`, `occasion`.
+   - Reads at most `MAX_IMAGE_BYTES + 1` bytes to enforce the size limit safely.
+
+Validation (`_decode_and_validate_image_bytes`):
+- Rejects payloads exceeding `Config.MAX_IMAGE_BYTES` (default **5 MB**) with HTTP `400`.
+- Rejects images exceeding `Config.MAX_IMAGE_DIMENSION` (default **4096×4096**) with HTTP `400`.
+- Re-raises `HTTPException` before catching unexpected `Exception` as HTTP `500`.
 
 ---
 
-## 3. Gemini Intent Normalization & Validation Gate
+## 4. Google Gemini 2.5 Flash Intent Gateway (`backend/gateway.py`)
 
-The raw input passes into `SearchEngine.analyze_input_with_gemini()` (`backend/services/search_engine.py`) to clean the text and classify the user's intent.
+Before encoding vectors, `search_engine.py` applies two fast-paths:
+- **Greeting fast-path**: Exact greetings (`"hi"`, `"hello"`, etc.) return a welcome message and random catalog items immediately.
+- **Category-pill fast-path**: Bare category names (`"ring"`, `"necklace"`, etc.) skip Gemini latency completely.
 
-```
-                           [ INPUT DATA ]
-               (Decoded PIL Image + Raw Text String)
-                                 │
-                                 ▼
-                     [ GEMINI 2.5 FLASH LLM ]
-                     (Acts as Cognitive Router)
-                                 │
-                 ┌───────────────┴───────────────┐
-                 │                               │
-                 ▼                               ▼
-       [ INVALID JEWELLERY ]           [ VALID JEWELLERY ]
-       - Non-jewellery image           - Confirmed jewellery item
-       - Quota error / API fail        - Subjective words removed
-                 │                               │
-                 ▼                               ▼
-       [ FALLBACK ENGINE ]             [ CLEAN INTENT OUTPUT ]
-       Returns random catalog          - is_valid: True
-       items to prevent crashes        - input_type: Classification
-                                       - rewritten_query: Clean string
-```
+Otherwise, input flows to `GeminiGateway.analyze()`:
 
-### What Gemini cleans and outputs:
-- **Removes subjective adjectives**: Converts *"I want an elegant, super shiny ring"* $\rightarrow$ *"Gold ring"*.
-- **Classifies Modality Type**:
-  - `text_only` (User typed text, uploaded no image).
-  - `image_only` (User uploaded an image, typed no text).
-  - `image_text` (User provided both an image AND text).
+- **Cache Lookup**: Computes `sha256(image_bytes + normalized_text)` and checks the bounded TTL/LRU cache.
+- **Single Verified Model Call**: Sends text and/or image with `response_mime_type: "application/json"`, `temperature: 0.2`, and `timeout <= 12.0s`.
+- **Fail-Open Fallback**: If Gemini is unconfigured, times out, or errors, returns a fallback dict with `gemini_failed: True` so local CLIP search continues smoothly.
+- **Domain Gate**: If `is_valid_jewellery` is `False`, returns a rejection message and curated catalog items instead of running vector search.
+
+The gateway classifies `image_kind` as one of: `"photo"`, `"sketch"`, or `"text_only"`.
 
 ---
 
-## 4. The 3 Modality Execution Paths
+## 5. `image_kind`-Aware Modality Fusion (`backend/search_engine.py`)
 
-Depending on Gemini's classification, the system routes execution down one of three visual flow paths:
+`compute_fusion_weights(has_image, has_text, image_kind)` selects `(w_text, w_img)`:
 
-```
-===================================================================================
-                       PATH A: TEXT ONLY SEARCH
-===================================================================================
-  [User Text] ──► [CLIP Text Encoder] ──► [100% Weight on Text Vector] ──► [Search]
-===================================================================================
+| Condition | `image_kind` | `w_text` | `w_img` | Behavior |
+| :--- | :--- | :---: | :---: | :--- |
+| No image or screenshot/document text | `text_only` | `1.00` | `0.00` | **`encode_image()` is skipped completely**; searches purely on OCR/query text. |
+| Hand-drawn sketch / line art | `sketch` | `0.95` | `0.05` | Suppresses white-paper doodle noise while keeping a faint geometric cue. |
+| Real photo (no text query) | `photo` | `0.25` | `0.75` | Visual similarity dominates, anchored by Gemini's canonical description. |
+| Real photo + user text | `photo` | `0.55` | `0.45` | Text constraints slightly outweigh visual similarity for refinement queries. |
 
-===================================================================================
-                       PATH B: IMAGE ONLY SEARCH
-===================================================================================
-  [User Image] ──► [CLIP Vision Encoder] ──► [70% Weight on Image Vector] ──┐
-                                             [30% Weight on Gemini Text]   ──┴─► [Search]
-===================================================================================
-
-===================================================================================
-                       PATH C: HYBRID SEARCH (IMAGE + TEXT)
-===================================================================================
-  [User Text]  ──► [CLIP Text Encoder]   ──► [60% Weight on Text Vector]  ──┐
-  [User Image] ──► [CLIP Vision Encoder] ──► [40% Weight on Image Vector] ──┴─► [Search]
-===================================================================================
-```
+When `w_img > 0`, the weighted sum of `text_emb` and `img_emb` is L2-normalized to unit length before retrieval.
 
 ---
 
-## 5. Converting Data into Vectors & Blending Them
+## 6. Pre-Filtered Retrieval (`backend/retriever.py`)
 
-The `QueryEncoder` inside `backend/services/search_engine.py` converts text and images into numerical vectors (list of 512 numbers) and blends them together.
+Instead of fetching a fixed top-40 slice and post-filtering (which can drop rare categories to zero results), `CatalogRetriever.retrieve()` **pre-filters** candidate indices across:
+- `category` (matches singularized `jewellery_type` primary tag **or** ground-truth folder category)
+- `metal` (matches primary `metal_finish`)
+- `stone` (matches primary `stone_presence`)
+- `occasion` (matches primary `occasion`)
 
-```
-   [ Clean Text String ]                        [ PIL Image Object ]
-             │                                           │
-             ▼                                           ▼
-  [ CLIP Text Tokenizer ]                     [ CLIP Vision Processor ]
-  (Converts words to numbers)                 (Resizes & crops image)
-             │                                           │
-             ▼                                           ▼
-  [ CLIP Text Neural Model ]                  [ CLIP Vision Neural Model ]
-             │                                           │
-             ▼                                           ▼
-    [ Text Vector: 512 numbers ]               [ Image Vector: 512 numbers ]
-             │                                           │
-             └─────────────────────┬─────────────────────┘
-                                   │
-                                   ▼
-                      [ VECTOR FUSION & BALANCING ]
-                                   │
-  1. Multiply Text Vector by its weight (e.g., 0.6)
-  2. Multiply Image Vector by its weight (e.g., 0.4)
-  3. Add the two vectors together number-by-number.
-  4. Normalize length: Scale vector so its total length equals 1.0
-                                   │
-                                   ▼
-                  [ FINAL SEARCH VECTOR (512 numbers) ]
-```
+Execution paths:
+- **Unfiltered search**: Queries FAISS `IndexFlatIP` with `search_k = min(max(Config.RERANK_K, top_k * 2), total_candidates)`.
+- **Filtered search**: Fetches only the matching candidate vectors via `reconstruct_batch()` / `reconstruct()` and scores exact dot products (`embs_arr @ q_vec`), returning the top `top_k` plus `total_candidates`.
 
 ---
 
-## 6. Vector Database Retrieval (FAISS)
+## 7. Honest Multi-Factor Reranking & Hydration (`backend/reranker.py`)
 
-The single blended vector is sent to the FAISS index sitting in system RAM.
+For each retrieved candidate, `calculate_honest_score()` computes a value in `[0.0, 1.0]`:
 
-```
-               [ FINAL SEARCH VECTOR (512 numbers) ]
-                                 │
-                                 ▼
-                     [ FAISS SEARCH ENGINE ]
-         (Compares query vector against all catalog items in RAM)
-                                 │
-                                 ▼
-                 [ TOP CANDIDATE RETRIEVAL ]
-         Retrieves the top 40 closest matching product IDs
-```
+- **Vector similarity (`sim_score`)**: Dot product clamped to `[0.0, 1.0]`.
+- **Metadata overlap (`meta_score`)**: Ratio of normalized query terms (including canonical multi-word phrases like `"white gold"`, `"rose gold"`, `"yellow gold"`, `"two tone"`, `"antique finish"`) matching the item's `primary` tags or strong `raw_scores >= 0.20`. Noisy `secondary` labels are ignored.
+- **Weights**:
+  - Default queries: `0.75 * sim_score + 0.25 * meta_score`
+  - Metal-focused queries: `0.65 * sim_score + 0.35 * meta_score`
+- **No inflation & no placebo term**: Legacy `0.70 + raw * 0.45` inflation and unit-norm quality scoring have been removed.
+- **Gateway blend**: `overall = 0.90 * metrics["overall"] + 0.10 * min(metrics["overall"], clamped_gateway_conf)` so gateway confidence never boosts weak matches.
+- **Score labels**:
+  - `>= 0.55` → `"Top Match"`
+  - `>= 0.35` → `"Strong Match"`
+  - `< 0.35` → `"Similar Style"`
 
----
-
-## 7. Post-Processing & Filtering (The 2-Layer Pass)
-
-After FAISS returns the top 40 items, the backend runs a two-layer refinement process to clean up the results.
-
-```
-                   [ 40 FAISS CANDIDATE PRODUCTS ]
-                                  │
-                                  ▼
- =======================================================================
-  LAYER 1: CATEGORY HARD FILTERING
- =======================================================================
-  Did the user request a specific category (e.g., "Rings")?
-  
-  ├─► NO: Keep all 40 candidates.
-  │
-  └─► YES: Check each product's metadata category.
-           - Fix trailing 's' (e.g., "Rings" -> matches "Ring").
-           - Keep product if category matches.
-           - Throw away product if it doesn't match (e.g., discard Necklaces).
-                                  │
-                                  ▼
- =======================================================================
-  LAYER 2: EXACT RE-RANKING & CONFIDENCE SCORING
- =======================================================================
-  For each remaining product, calculate a final Confidence Score:
-
-  1. Visual Match Score (50% weight):
-     Exact similarity between query vector and candidate product vector.
-
-  2. Word Match Score (30% weight):
-     Percentage of words in user's query that appear in product's metadata tags.
-
-  3. Image Quality Score (20% weight):
-     Ensures vector clarity.
-
-  Combine scores into a single final match percentage (e.g., 94% match).
-```
+`hydrate_item()` formats each result with normalized POSIX `/` paths for `id` and `image`, category/material/gemstone/occasion fields, and a deterministic MD5-seeded placeholder price (see Roadmap in [README.md](./README.md) for replacing with real SKU pricing).
 
 ---
 
-## 8. Product Hydration & JSON Output
+## 8. Actual API Response Shape
 
-The final ordered list of winning products is packaged with full catalog metadata and sent back to the client.
+### `POST /api/search` and `POST /api/search/upload` (`SearchResponse`)
 
+```json
+{
+  "text": "Showing top matches for gold floral rings.",
+  "items": [
+    {
+      "id": "Jewellery_Data/ring/ring_001.jpg",
+      "name": "Floral Yellow Gold Ring",
+      "category": "Rings",
+      "price": "$2,400",
+      "image": "Jewellery_Data/ring/ring_001.jpg",
+      "description": "A floral style ring made of yellow gold, featuring diamond. Perfect for wedding.",
+      "material": "Yellow Gold",
+      "gemstone": "Diamond",
+      "occasion": "Wedding",
+      "confidence": 0.462,
+      "score_label": "Strong Match",
+      "metadata": { "...": "..." }
+    }
+  ],
+  "intent_info": {
+    "is_valid_jewellery": true,
+    "input_type": "image_text",
+    "image_kind": "photo",
+    "rewritten_query": "floral yellow gold ring",
+    "confidence": 0.9,
+    "reasoning": "Showing top matches for gold floral rings.",
+    "attributes": {}
+  },
+  "applied_filters": {
+    "category": "All",
+    "metal": "All",
+    "stone": "All",
+    "occasion": "All",
+    "effective_category": "ring"
+  },
+  "total_candidates": 189
+}
 ```
-                 [ TOP RANKED PRODUCT INDEXES ]
-                               │
-                               ▼
-                [ METADATA LOOKUP (JSON MAP) ]
-     (Pulls product name, price, description, and image URL)
-                               │
-                               ▼
-             [ FINAL JSON RESPONSE TO API CLIENT ]
 
-  {
-    "status": "success",
-    "query_type": "image_text",
-    "rewritten_query": "gold ring with ruby",
-    "total_results": 20,
-    "results": [
-      {
-        "id": "item_10024",
-        "name": "Gold Ruby Ring",
-        "price": 45000,
-        "image_url": "/api/images/item_10024.jpg",
-        "confidence": 0.94,
-        "category": "Ring"
-      },
-      ...
-    ]
-  }
+### `GET /api/filters` (`FilterOptionsResponse`)
+
+Returns real counts computed from `metadata.json`:
+
+```json
+{
+  "categories": [{ "value": "necklace", "label": "Necklace", "count": 301 }, { "value": "ring", "label": "Ring", "count": 189 }],
+  "metals": [...],
+  "stones": [...],
+  "occasions": [...],
+  "total_items": 490
+}
 ```
 
----
+### `GET /health` (`HealthResponse`)
 
-## 9. Key Edge Cases Solved in Backend Code
-
-1. **Category Pluralization Fix**:  
-   If user selects `"Rings"`, but metadata stores `"Ring"`, the code strips trailing `'s'` (`"Rings".rstrip('s')`), preventing zero-result bugs.
-
-2. **HuggingFace Version Fallback**:  
-   If the installed `CLIPModel` version lacks `.get_text_features()`, the code automatically falls back to manual projection layers to prevent server crashes.
-
-3. **Gemini API Error Protection**:  
-   If Gemini API limits are hit or network drops, the backend catches the error and serves random valid catalog products instead of returning a 500 server error.
-
-4. **Vector Length Scaling**:  
-   Blending text and image vectors changes vector length. The backend automatically re-normalizes the length back to `1.0` so similarity scores remain accurate.
+```json
+{
+  "status": "ok",
+  "ready": true,
+  "encoder_ready": true,
+  "index_ready": true,
+  "gemini_ready": true,
+  "total_items": 490
+}
+```

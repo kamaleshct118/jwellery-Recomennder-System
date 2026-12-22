@@ -1,190 +1,270 @@
 """
 ===================================================================================
-OFFLINE PIPELINE BUILDER: CLIP PROMPT-ENGINEERED VECTOR & METADATA GENERATOR
+OFFLINE PIPELINE BUILDER: SINGLE-PASS MULTIMODAL VECTOR & METADATA GENERATOR
 ===================================================================================
 Description:
-  Uses CLIP-native natural language prompt templates matching OpenAI's WebText corpus
-  to generate highly accurate Zero-Shot taxonomy classifications and 512-dim visual 
-  embeddings in a single unified execution pass over catalog images.
+  Uses the unified QueryEncoder (default: Marqo/marqo-fashionSigLIP 768-D via
+  open_clip; fallback: CLIP 512-D via transformers) to build the FAISS IndexFlatIP
+  and clean, pruned metadata.json in a single vision forward pass per image.
+
+  Key guarantees:
+    - Multi-prompt ensembling: averages 3-4 product/studio prompts per label.
+    - SigLIP-aware scoring: uses (logit_scale * dot + logit_bias) sigmoid when
+      available, or CLIP softmax otherwise.
+    - Ground-truth folder name overrides zero-shot jewellery_type.
+    - Exact duplicate image skipping (SHA-256) with summary report.
+    - Stores only compact primary + top-2 secondary + high-confidence keywords.
+    - Normalizes all relative IDs to POSIX '/' separators across OSes.
+    - Skips writing redundant image_embeddings.npy (IndexFlatIP stores exact vectors).
 
 Outputs:
-  - data/faiss_index/jewellery_faiss.index (FAISS Search Index)
-  - data/faiss_index/image_embeddings.npy  (Dense NumPy matrix array [N, 512])
-  - data/faiss_index/metadata.json          (Unified metadata array [idx -> item & rich attributes])
+  - data/faiss_index/jewellery_faiss.index (FAISS IndexFlatIP)
+  - data/faiss_index/metadata.json         (Pruned unified metadata array)
 
 Usage:
   python backend/pipeline_build/build_faiss_index.py
 ===================================================================================
 """
 
+import hashlib
+import json
+import logging
 import os
 import sys
-import json
+from typing import Dict, List, Optional, Tuple
+
 import faiss
-import torch
 import numpy as np
 from PIL import Image
 from tqdm import tqdm
-from transformers import CLIPProcessor, CLIPModel
 
-# Add backend directory to Python path to import Config
 CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
 BACKEND_ROOT = os.path.dirname(CURRENT_DIR)
+if CURRENT_DIR not in sys.path:
+    sys.path.append(CURRENT_DIR)
 if BACKEND_ROOT not in sys.path:
     sys.path.append(BACKEND_ROOT)
 
 from config import Config
+from encoder import QueryEncoder
+from prompt_map import PROMPT_ENSEMBLE_MAP
 
-# Use centralized Prompt-Engineered Natural Language Templates from Config
-CLIP_PROMPT_MAP = Config.CLIP_PROMPT_MAP
+logger = logging.getLogger(__name__)
+logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 
-def pad_to_square(image: Image.Image, bg_color=(255, 255, 255)) -> Image.Image:
-    """Pads non-square image with white background to preserve aspect ratio."""
-    w, h = image.size
-    if w == h:
-        return image
-    max_dim = max(w, h)
-    new_img = Image.new('RGB', (max_dim, max_dim), bg_color)
-    new_img.paste(image, ((max_dim - w) // 2, (max_dim - h) // 2))
-    return new_img
+SECONDARY_KEEP_COUNT = 2
+KEYWORD_MIN_CONFIDENCE = 0.25
 
-def build_faiss_index_and_metadata():
-    print("🚀 Starting CLIP Prompt-Engineered Vector & Metadata Build...")
 
-    # 1. Verify Dataset Directory
+def to_posix_rel_path(img_path: str, root_dir: str) -> str:
+    return os.path.relpath(img_path, root_dir).replace("\\", "/")
+
+
+def extract_ground_truth_type(posix_rel_path: str) -> str:
+    parts = [p.strip().lower() for p in posix_rel_path.split("/") if p.strip()]
+    if len(parts) >= 2:
+        folder = parts[-2]
+        if folder.endswith("s") and len(folder) > 1:
+            folder = folder[:-1]
+        return folder
+    return ""
+
+
+def _file_sha256(path: str) -> str:
+    digest = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _precompute_prompt_prototypes(
+    encoder: QueryEncoder,
+) -> Dict[str, Tuple[List[str], np.ndarray]]:
+    """
+    Encodes every prompt list in PROMPT_ENSEMBLE_MAP and averages + L2-normalizes
+    them into one prototype vector per label (multi-prompt ensembling).
+    """
+    text_bank: Dict[str, Tuple[List[str], np.ndarray]] = {}
+    for cat_name, label_prompts in PROMPT_ENSEMBLE_MAP.items():
+        keys: List[str] = []
+        prototypes: List[np.ndarray] = []
+        for label, prompts in label_prompts.items():
+            embs = encoder.encode_text_batch(prompts)  # [P, D], L2-normalized
+            mean_vec = embs.mean(axis=0).astype("float32")
+            norm = float(np.linalg.norm(mean_vec))
+            if norm > 0:
+                mean_vec = mean_vec / norm
+            keys.append(label)
+            prototypes.append(mean_vec)
+        text_bank[cat_name] = (keys, np.vstack(prototypes).astype("float32"))
+    return text_bank
+
+
+def _score_probabilities(
+    sims: np.ndarray,
+    logit_scale: float,
+    logit_bias: Optional[float],
+) -> np.ndarray:
+    """
+    Computes label probabilities:
+      - SigLIP (logit_bias present): sigmoid(sims * logit_scale + logit_bias)
+      - CLIP (no logit_bias): softmax(sims * logit_scale)
+    """
+    logits = sims * logit_scale
+    if logit_bias is not None:
+        logits = np.clip(logits + logit_bias, -50.0, 50.0)
+        return 1.0 / (1.0 + np.exp(-logits))
+    shifted = logits - float(np.max(logits))
+    exps = np.exp(shifted)
+    return exps / float(np.sum(exps))
+
+
+def _classify_from_embedding(
+    image_feature: np.ndarray,
+    text_bank: Dict[str, Tuple[List[str], np.ndarray]],
+    logit_scale: float,
+    logit_bias: Optional[float],
+    ground_truth_type: str,
+) -> Tuple[Dict[str, Dict], List[str]]:
+    attributes: Dict[str, Dict] = {}
+    keywords: List[str] = []
+
+    for cat_name, (keys, proto_matrix) in text_bank.items():
+        sims = proto_matrix @ image_feature  # [num_labels]
+        probs = _score_probabilities(sims, logit_scale=logit_scale, logit_bias=logit_bias)
+        ranked = sorted(zip(keys, probs.tolist()), key=lambda x: x[1], reverse=True)
+
+        primary_label, primary_prob = ranked[0]
+        if cat_name == "jewellery_type" and ground_truth_type:
+            primary_label = ground_truth_type
+            prob_lookup = dict(ranked)
+            primary_prob = prob_lookup.get(ground_truth_type, 1.0)
+            secondary = [k for k, _ in ranked if k != ground_truth_type][:SECONDARY_KEEP_COUNT]
+            source = "folder_ground_truth"
+        else:
+            secondary = [k for k, _ in ranked[1 : 1 + SECONDARY_KEEP_COUNT]]
+            source = "siglip_zero_shot" if logit_bias is not None else "clip_zero_shot"
+
+        attributes[cat_name] = {
+            "primary": primary_label,
+            "confidence": float(round(primary_prob, 3)),
+            "secondary": secondary,
+            "source": source,
+        }
+
+        # Collect strong descriptive keywords for exact matching in reranker.py
+        if cat_name != "jewellery_type":
+            for label, prob in ranked:
+                if prob >= KEYWORD_MIN_CONFIDENCE and label not in keywords:
+                    keywords.append(label)
+        elif primary_label not in keywords:
+            keywords.append(primary_label)
+
+    return attributes, keywords
+
+
+def build_faiss_index_and_metadata() -> None:
+    model_name = getattr(Config, "EMBEDDING_MODEL", Config.CLIP_MODEL)
+    logger.info("Starting single-pass ingestion build with model '%s'...", model_name)
+
     if not os.path.exists(Config.DATASET_DIR):
-        print(f"❌ Error: Dataset directory not found at {Config.DATASET_DIR}")
+        logger.error("Dataset directory not found at %s", Config.DATASET_DIR)
         return
 
-    # 2. Ensure Output Directory Exists
     os.makedirs(Config.SAVE_DIR, exist_ok=True)
+    encoder = QueryEncoder()
+    encoder.load(model_name=model_name)
 
-    # 3. Select Computing Device (GPU if available, else CPU)
-    device = "cuda" if torch.cuda.is_available() else "cpu"
-    print(f"🔧 Computation Device: {device}")
+    logit_scale = encoder.logit_scale
+    logit_bias = encoder.logit_bias
+    logger.info(
+        "Encoder ready (backend=%s, is_siglip=%s, logit_scale=%.2f, logit_bias=%s)",
+        encoder.backend,
+        encoder.is_siglip,
+        logit_scale,
+        logit_bias,
+    )
 
-    # 4. Load HuggingFace CLIP Model & Processor
-    print(f"📥 Loading CLIP model: {Config.CLIP_MODEL}...")
-    model = CLIPModel.from_pretrained(Config.CLIP_MODEL).to(device)
-    processor = CLIPProcessor.from_pretrained(Config.CLIP_MODEL)
-    model.eval()
+    text_bank = _precompute_prompt_prototypes(encoder)
 
-    # 5. Collect Image File Paths
     valid_extensions = {".jpg", ".jpeg", ".png", ".webp"}
-    image_paths = []
-
-    print("🔍 Scanning dataset for images...")
+    image_paths: List[str] = []
     for root, _, files in os.walk(Config.DATASET_DIR):
-        for file in files:
+        for file in sorted(files):
             if os.path.splitext(file)[1].lower() in valid_extensions:
                 image_paths.append(os.path.join(root, file))
 
-    print(f"✅ Found {len(image_paths)} images to process.")
+    logger.info("Found %d image files to scan.", len(image_paths))
     if not image_paths:
-        print("❌ No images found. Aborting build.")
+        logger.error("No images found. Aborting build.")
         return
 
-    # 6. Single-Pass Execution Loop (Extracts Embeddings & Prompt-Engineered Metadata)
-    embeddings = []
-    unified_metadata = []
+    embeddings: List[np.ndarray] = []
+    unified_metadata: List[Dict] = []
+    seen_hashes = set()
+    duplicate_count = 0
+    error_count = 0
 
-    print("⚡ Extracting CLIP embeddings & executing prompt-engineered classification...")
-    for img_path in tqdm(image_paths, desc="Processing Images"):
+    for img_path in tqdm(image_paths, desc="Indexing Jewellery"):
         try:
-            image = Image.open(img_path).convert("RGB")
-            padded_image = pad_to_square(image)
-            
-            # --- A. VISUAL VECTOR EMBEDDING EXTRACTION ---
-            vision_inputs = processor(images=padded_image, return_tensors="pt", padding=True)
-            pixel_values = vision_inputs['pixel_values'].to(device)
+            file_hash = _file_sha256(img_path)
+            if file_hash in seen_hashes:
+                duplicate_count += 1
+                continue
+            seen_hashes.add(file_hash)
 
-            with torch.no_grad():
-                outputs = model.get_image_features(pixel_values=pixel_values)
+            with Image.open(img_path) as raw_img:
+                image = raw_img.convert("RGB")
 
-                if isinstance(outputs, torch.Tensor):
-                    image_features = outputs
-                elif hasattr(outputs, 'image_embeds'):
-                    image_features = outputs.image_embeds
-                elif hasattr(outputs, 'pooler_output'):
-                    image_features = outputs.pooler_output
-                else:
-                    image_features = outputs[0]
+            image_feature = encoder.encode_image(image).astype("float32")
+            rel_path = to_posix_rel_path(img_path, Config.ROOT_DIR)
+            gt_type = extract_ground_truth_type(rel_path)
 
-                image_features = image_features.float()
-                image_features = image_features / image_features.norm(p=2, dim=-1, keepdim=True)
+            attributes, keywords = _classify_from_embedding(
+                image_feature=image_feature,
+                text_bank=text_bank,
+                logit_scale=logit_scale,
+                logit_bias=logit_bias,
+                ground_truth_type=gt_type,
+            )
 
-                embeddings.append(image_features.cpu().numpy()[0])
-
-            # --- B. PROMPT-ENGINEERED ZERO-SHOT CLASSIFICATION ---
-            image_attributes = {}
-            for cat_name, label_prompt_dict in CLIP_PROMPT_MAP.items():
-                candidate_keys = list(label_prompt_dict.keys())
-                text_prompts = list(label_prompt_dict.values())
-
-                text_inputs = processor(
-                    text=text_prompts,
-                    images=image,
-                    return_tensors="pt",
-                    padding=True
-                ).to(device)
-
-                with torch.no_grad():
-                    class_outputs = model(**text_inputs)
-                    logits_per_image = class_outputs.logits_per_image  # [1, num_candidates]
-                    probs = logits_per_image.softmax(dim=-1).cpu().numpy()[0]
-
-                raw_scores = {key: float(round(prob, 4)) for key, prob in zip(candidate_keys, probs)}
-                sorted_candidates = sorted(raw_scores.items(), key=lambda x: x[1], reverse=True)
-
-                image_attributes[cat_name] = {
-                    "primary": sorted_candidates[0][0],
-                    "semantic_strength": float(round(sorted_candidates[0][1], 3)),
-                    "confidence": float(round(sorted_candidates[0][1], 3)),
-                    "secondary": [item[0] for item in sorted_candidates[1:]],
-                    "raw_scores": raw_scores
-                }
-
-            # Relative image path ID
-            rel_path = os.path.relpath(img_path, Config.ROOT_DIR)
-
-            # Store in unified metadata array matching vector row position
+            embeddings.append(image_feature)
             unified_metadata.append({
                 "id": rel_path,
-                "attributes": image_attributes
+                "attributes": attributes,
+                "keywords": keywords,
+                "embedding_model": model_name,
             })
-
-        except Exception as e:
-            print(f"⚠️ Failed to process image {img_path}: {e}")
+        except Exception as exc:
+            error_count += 1
+            logger.warning("Failed to process image %s: %s", img_path, exc)
 
     if not embeddings:
-        print("❌ No embeddings generated. Aborting build.")
+        logger.error("No embeddings generated. Aborting build.")
         return
 
-    # 7. Construct FAISS Index
-    print("🛠️ Constructing FAISS IndexFlatIP...")
-    embeddings_np = np.array(embeddings).astype('float32')
-    vector_dimension = embeddings_np.shape[1]
-
-    faiss_index = faiss.IndexFlatIP(vector_dimension)
+    embeddings_np = np.array(embeddings, dtype="float32")
+    emb_dim = int(embeddings_np.shape[1])
+    faiss_index = faiss.IndexFlatIP(emb_dim)
     faiss_index.add(embeddings_np)
-    print(f"✅ Loaded {faiss_index.ntotal} vectors into FAISS index.")
 
-    # 8. Save Vector & Unified Metadata Artifacts into data/faiss_index/
     index_file_path = os.path.join(Config.SAVE_DIR, "jewellery_faiss.index")
-    numpy_file_path = os.path.join(Config.SAVE_DIR, "image_embeddings.npy")
     metadata_file_path = os.path.join(Config.SAVE_DIR, "metadata.json")
 
-    print(f"💾 Writing FAISS index to {index_file_path}...")
     faiss.write_index(faiss_index, index_file_path)
-
-    print(f"💾 Writing dense NumPy matrix array to {numpy_file_path}...")
-    np.save(numpy_file_path, embeddings_np)
-
-    print(f"💾 Writing PROMPT-ENGINEERED unified metadata array to {metadata_file_path}...")
     with open(metadata_file_path, "w", encoding="utf-8") as f:
         json.dump(unified_metadata, f, indent=2)
 
-    print("✅ Build Complete! Prompt-engineered vector index and metadata generated successfully.")
+    logger.info(
+        "Build complete: %d vectors (%d-D) indexed | duplicates skipped: %d | errors: %d | saved to %s",
+        faiss_index.ntotal,
+        emb_dim,
+        duplicate_count,
+        error_count,
+        Config.SAVE_DIR,
+    )
+
 
 if __name__ == "__main__":
     build_faiss_index_and_metadata()
