@@ -1,13 +1,34 @@
-fastapi
-uvicorn
-python-multipart
-torch
-transformers
-faiss-cpu
-pillow
-python-dotenv
-google-generativeai
-numpy
-opendatasets
-tqdm
-matplotlib
+# Aurum Multimodal Jewellery Search & Recommendation Engine
+# Backend Python Dependencies
+
+# FastAPI Framework & Web Server
+fastapi>=0.110.0
+uvicorn[standard]>=0.28.0
+python-multipart>=0.0.9
+pydantic>=2.0.0
+
+# PyTorch Deep Learning & Computer Vision
+# IMPORTANT NOTE FOR INSTALLATION:
+# - On CPU-only systems (Linux / macOS / Windows without CUDA):
+#   pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+# - On NVIDIA GPU systems with CUDA:
+#   pip install torch torchvision
+torch>=2.2.0
+torchvision>=0.17.0
+transformers>=4.40.0
+
+# Vector Similarity Search & Data Processing
+faiss-cpu>=1.8.0
+pillow>=10.0.0
+numpy>=1.24.0
+
+# AI / LLM Providers
+google-generativeai>=0.8.0
+openai>=1.12.0
+
+# Pipeline Utilities
+python-dotenv>=1.0.0
+requests>=2.31.0
+tqdm>=4.66.0
+matplotlib>=3.7.0
+opendatasets>=0.1.22

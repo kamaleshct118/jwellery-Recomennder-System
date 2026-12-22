@@ -10,7 +10,7 @@
 - **Operating System**: Windows / Linux / macOS
 - **Language & Runtime**: Python 3.10+ & Node.js 18+ (bun / npm)
 - **Backend Framework**: FastAPI (Uvicorn web server)
-- **AI Models**: OpenAI CLIP (`openai/clip-vit-base-patch32`) & Google Gemini 2.5 Flash
+- **AI Models**: OpenAI CLIP (`openai/clip-vit-base-patch32`) & Step 3.7 Flash (NVIDIA API)
 - **Vector Search Engine**: FAISS (`IndexFlatIP`)
 - **Frontend Framework**: React 18, TypeScript, TailwindCSS, Vite
 
@@ -56,8 +56,7 @@ jwellery-Recomennder-System/
 Create a `.env` file in the project root directory:
 
 ```env
-GOOGLE_API_KEY="YOUR_GEMINI_API_KEY_HERE"
-GEMINI_API_KEY="YOUR_GEMINI_API_KEY_HERE"
+NVIDIA_API_KEY="YOUR_NVIDIA_API_KEY_HERE"
 ```
 
 ---
@@ -80,6 +79,13 @@ GEMINI_API_KEY="YOUR_GEMINI_API_KEY_HERE"
 
 3. Install required Python packages:
    ```bash
+   # For CPU-only systems (Linux / Windows / macOS):
+   pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+
+   # Or for NVIDIA CUDA GPU systems:
+   pip install torch torchvision
+
+   # Then install remaining backend requirements:
    pip install -r requirements.txt
    ```
 

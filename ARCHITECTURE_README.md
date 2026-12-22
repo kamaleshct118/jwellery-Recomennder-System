@@ -67,17 +67,17 @@ When a request arrives at `POST /api/search` (`backend/api/endpoints.py`), the r
 
 ---
 
-## 3. Gemini Intent Normalization & Validation Gate
+## 3. Step 3.7 Flash Intent Normalization & Validation Gate
 
-The raw input passes into `SearchEngine.analyze_input_with_gemini()` (`backend/services/search_engine.py`) to clean the text and classify the user's intent.
+The raw input passes into `SearchEngine.analyze_input_with_gemini()` (`backend/search_engine.py`) to clean the text and classify the user's intent using **Step 3.7 Flash (NVIDIA API)**.
 
 ```
                            [ INPUT DATA ]
                (Decoded PIL Image + Raw Text String)
                                  │
                                  ▼
-                     [ GEMINI 2.5 FLASH LLM ]
-                     (Acts as Cognitive Router)
+                 [ STEP 3.7 FLASH (NVIDIA API) LLM ]
+                      (Acts as Cognitive Router)
                                  │
                  ┌───────────────┴───────────────┐
                  │                               │
@@ -93,7 +93,7 @@ The raw input passes into `SearchEngine.analyze_input_with_gemini()` (`backend/s
                                        - rewritten_query: Clean string
 ```
 
-### What Gemini cleans and outputs:
+### What Step 3.7 Flash cleans and outputs:
 - **Removes subjective adjectives**: Converts *"I want an elegant, super shiny ring"* $\rightarrow$ *"Gold ring"*.
 - **Classifies Modality Type**:
   - `text_only` (User typed text, uploaded no image).
@@ -264,8 +264,8 @@ The final ordered list of winning products is packaged with full catalog metadat
 2. **HuggingFace Version Fallback**:  
    If the installed `CLIPModel` version lacks `.get_text_features()`, the code automatically falls back to manual projection layers to prevent server crashes.
 
-3. **Gemini API Error Protection**:  
-   If Gemini API limits are hit or network drops, the backend catches the error and serves random valid catalog products instead of returning a 500 server error.
+3. **Step 3.7 Flash API Error Protection**:  
+   If Step 3.7 Flash API limits are hit or network drops, the backend catches the error and serves random valid catalog products instead of returning a 500 server error.
 
 4. **Vector Length Scaling**:  
    Blending text and image vectors changes vector length. The backend automatically re-normalizes the length back to `1.0` so similarity scores remain accurate.

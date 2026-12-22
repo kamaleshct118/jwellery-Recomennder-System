@@ -66,7 +66,7 @@ When the user submits text only, the system uses 100% of the text representation
 
 ### 2. Image-Only Mode
 When the user submits an image only:
-- Gemini generates a text description of the image.
+- Step 3.7 Flash (NVIDIA API) generates a text description of the image.
 - The system blends 70% of the image representation with 30% of the generated text description to anchor the visual search.
 
 ### 3. Hybrid Mode (Text + Image)

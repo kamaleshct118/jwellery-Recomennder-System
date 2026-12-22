@@ -3,9 +3,9 @@
 ![Aurum Architecture](https://img.shields.io/badge/Architecture-Multimodal_CLIP_%2B_FAISS-gold)
 ![FastAPI](https://img.shields.io/badge/Backend-FastAPI_Python_3.10-blue)
 ![React](https://img.shields.io/badge/Frontend-React_18_TypeScript_Tailwind-cyan)
-![LLM Intent Gateway](https://img.shields.io/badge/Gateway-Google_Gemini_2.5_Flash-orange)
+![LLM Intent Gateway](https://img.shields.io/badge/Gateway-Gemini_3.6_Flash-green)
 
-**Aurum** is an end-to-end, production-grade multimodal jewellery recommender system powered by **OpenAI CLIP**, **Google Gemini 2.5 Flash**, and **FAISS (Facebook AI Similarity Search)**. It enables instant visual similarity search, text query intent normalization, hand-drawn sketch parsing, and dynamic category constraint filtering across retail luxury product catalogs.
+**Aurum** is an end-to-end, production-grade multimodal jewellery recommender system powered by **OpenAI CLIP**, **Google Gemini 3.6 Flash**, and **FAISS (Facebook AI Similarity Search)**. It enables instant visual similarity search, text query intent normalization, hand-drawn sketch parsing, and dynamic category constraint filtering across retail luxury product catalogs.
 
 ---
 
@@ -14,8 +14,8 @@
 | Document File | Topic / Target Audience | Description |
 | :--- | :--- | :--- |
 | 📖 **[DEVELOPER_SETUP_GUIDE.md](./DEVELOPER_SETUP_GUIDE.md)** | **Local Quickstart & Execution** | Step-by-step instructions to set up virtual environments, install dependencies, run offline indexing, and launch backend & frontend servers locally. |
-| 🛡️ **[GATEWAY_AND_DEFENSIVE_LAYERS.md](./GATEWAY_AND_DEFENSIVE_LAYERS.md)** | **Security & Defensive Architecture** | Deep-dive documentation covering Gemini Gateway, in-memory intent caching, exact category path matching, and confidence formulas. |
-| 🏗️ **[ARCHITECTURE_README.md](./ARCHITECTURE_README.md)** | **Backend Architecture Reference** | Detailed technical reference tracking data flow from client Base64 ingestion to Gemini cognitive gateway, vector fusion, FAISS retrieval, and multi-factor re-ranking. |
+| 🛡️ **[GATEWAY_AND_DEFENSIVE_LAYERS.md](./GATEWAY_AND_DEFENSIVE_LAYERS.md)** | **Security & Defensive Architecture** | Deep-dive documentation covering Gemini 3.6 Flash Gateway, in-memory intent caching, exact category path matching, and confidence formulas. |
+| 🏗️ **[ARCHITECTURE_README.md](./ARCHITECTURE_README.md)** | **Backend Architecture Reference** | Detailed technical reference tracking data flow from client Base64 ingestion to Gemini 3.6 Flash cognitive gateway, vector fusion, FAISS retrieval, and multi-factor re-ranking. |
 | 🧠 **[ML_PIPELINE_CONCEPTS.md](./ML_PIPELINE_CONCEPTS.md)** | **Machine Learning Concept Guide** | Conceptual explanation of latent space alignment, two-stage vector retrieval, zero-shot taxonomy auto-annotation, and deterministic hashing formulas. |
 
 ---
@@ -26,7 +26,7 @@
 [ User Input: Text / Sketch Image ]
                  │
                  ▼
- 🧠 Phase 1: Gemini Intent Gateway       <-- Strips prompt injection, normalizes query & checks intent cache
+ 🧠 Phase 1: Gemini 3.6 Flash Gateway   <-- Strips prompt injection, normalizes query & checks intent cache
                  │
                  ▼
  🧬 Phase 2: Multimodal Vector Fusion    <-- Fuses text & CLIP image features into normalized 512-dim vector
@@ -48,13 +48,13 @@
 
 ## 🔑 Key Features & Technical Innovations
 
-1. **Gemini 2.5 Flash Intent Gateway & In-Memory Caching**:
+1. **Google Gemini 3.6 Flash Intent Gateway & In-Memory Caching**:
    - Parses handwritten text in user sketches, detects jewellery context, and filters out non-jewellery queries.
    - Uses an in-memory MD5 query intent cache (`_gemini_cache`) to bypass redundant LLM API latency when users adjust display limits or filters.
 
 2. **Multimodal CLIP Vector Fusion**:
    - Embeds text and images into a shared 512-dimensional latent space using `openai/clip-vit-base-patch32`.
-   - Blends query weights dynamically based on input modality (`Text Weight = 0.75 / Image Weight = 0.25` for fused requests).
+   - Blends query weights dynamically based on input modality (`Image Weight = 0.9` for uploaded image search).
 
 3. **Dynamic FAISS Candidate Scaling & Safety Buffering**:
    - Candidate pool size dynamically scales based on user display preferences (`base_k = max(Config.RERANK_K, top_k * 2)`), guaranteeing adequate candidates after strict category filtering.
@@ -124,10 +124,10 @@ python -m venv venv
 venv\Scripts\activate      # On Windows
 # source venv/bin/activate # On Linux/macOS
 
-pip install -r backend/requirements.txt # or install fastapi uvicorn faiss-cpu torch transformers google-generativeai pillow python-dotenv
+pip install -r backend/requirements.txt # installs fastapi uvicorn faiss-cpu torch transformers openai requests pillow python-dotenv
 
-# Set your Gemini API key in .env
-echo GOOGLE_API_KEY=your_api_key_here > .env
+# Set your NVIDIA API key in .env
+echo NVIDIA_API_KEY=your_nvidia_api_key_here > .env
 
 # Build FAISS index and metadata (Run once)
 python backend/pipeline_build/run_all_builds.py

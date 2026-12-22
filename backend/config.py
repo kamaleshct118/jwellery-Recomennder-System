@@ -39,9 +39,16 @@ class Config:
     RERANK_K = 40
     CONFIDENCE_THRESHOLD = 0.4
     
-    # --- GEMINI INTENT NORMALIZER CONFIGURATION ---
-    GEMINI_MODEL = "gemini-2.5-flash"
-    GOOGLE_API_KEY = os.getenv("GOOGLE_API_KEY") or os.getenv("GEMINI_API_KEY")
+    # --- GOOGLE GEMINI 3.6 FLASH INTENT NORMALIZER CONFIGURATION ---
+    GEMINI_MODEL = "gemini-3.6-flash"
+    GOOGLE_API_KEY = os.getenv("GOOGLE_API_KEY") or os.getenv("GEMINI_API_KEY") or os.getenv("NVIDIA_API_KEY")
+    GEMINI_TIMEOUT = 30.0  # Seconds allowed for Gemini intent normalization
+    
+    # Aliases for backward compatibility
+    NVIDIA_MODEL = GEMINI_MODEL
+    NVIDIA_API_KEY = GOOGLE_API_KEY
+    AI_TIMEOUT = GEMINI_TIMEOUT
+
     
     # --- FASTAPI SERVER NETWORKING CONFIGURATION ---
     HOST = "0.0.0.0"

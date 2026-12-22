@@ -1,12 +1,12 @@
-# 🛡️ Gemini Cognitive Gateway & 4-Layer Defensive Architecture
+# 🛡️ Gemini 3.6 Flash Cognitive Gateway & 4-Layer Defensive Architecture
 
-This document provides a comprehensive technical breakdown of the **Gemini Intent Gateway** and the **4-Layer Defensive Pipeline** powering the Aurum Multimodal Jewellery Recommender System.
+This document provides a comprehensive technical breakdown of the **Gemini 3.6 Flash Intent Gateway** and the **4-Layer Defensive Pipeline** powering the Aurum Multimodal Jewellery Recommender System.
 
 ---
 
-## 1. 🛑 Gemini Security & Cognitive Intent Gateway
+## 1. 🛑 Gemini 3.6 Flash Security & Cognitive Intent Gateway
 
-The **Gemini 2.5 Flash Gateway** is the first operational layer of the search engine. It validates user intent, enforces security boundaries, and normalizes input modalities into canonical prompts before touching any neural network or vector database.
+The **Gemini 3.6 Flash Gateway** is the first operational layer of the search engine. It validates user intent, enforces security boundaries, and normalizes input modalities into canonical prompts before touching any neural network or vector database.
 
 ### Core Security & Validation Rules:
 
@@ -14,9 +14,9 @@ The **Gemini 2.5 Flash Gateway** is the first operational layer of the search en
 [ User Input (Text / Photo / Sketch) ]
                   │
                   ▼
-   ┌──────────────────────────────┐
-   │ Gemini 2.5 Flash AI Gateway │
-   └──────────────┬───────────────┘
+   ┌──────────────────────────────────────────────┐
+   │ Gemini 3.6 Flash AI Security Gateway        │
+   └──────────────┬───────────────────────────────┘
                   │
      ┌────────────┴────────────┐
      ▼                         ▼
@@ -128,7 +128,7 @@ $$\text{Final Confidence} = (80\% \cdot \text{Base Score}) + (20\% \cdot \text{G
 
 | Layer | Responsibility | Security / Quality Defense |
 | :--- | :--- | :--- |
-| **Gemini Gateway** | Intent validation & normalization | **Breaks bridge on non-jewellery input**; OCR Prompt Injection Defense; `"other_jewellery"` fallback. |
+| **Step 3.7 Flash Gateway** | Intent validation & normalization | **Breaks bridge on non-jewellery input**; OCR Prompt Injection Defense; `"other_jewellery"` fallback. |
 | **CLIP Vision Encoder** | Visual feature extraction | **Aspect-ratio letterboxing** preserves non-square edge details. |
 | **FAISS Vector Index** | Sub-10ms RAM search | Retrieves Top 40 visual nearest-neighbor candidates. |
 | **Stage 2 Filtering** | Category verification | **Secondary tag check** + **Unclassified safety valve** prevent false deletions. |

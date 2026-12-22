@@ -29,8 +29,11 @@ import numpy as np
 from PIL import Image
 from typing import List, Dict, Optional, Tuple, Any
 from transformers import CLIPProcessor, CLIPModel
+import io
+import base64
 import google.generativeai as genai
 from google.generativeai.types import HarmCategory, HarmBlockThreshold
+from openai import OpenAI
 
 from config import Config
 
@@ -214,7 +217,7 @@ class SearchEngine:
 
     def _configure_gemini(self):
         """Configures Google Gemini Generative AI SDK with auto-fallback candidate models."""
-        api_key = Config.GOOGLE_API_KEY
+        api_key = getattr(Config, "GOOGLE_API_KEY", None) or os.getenv("GOOGLE_API_KEY") or os.getenv("GEMINI_API_KEY")
         if not api_key:
             print("⚠️ Gemini intent normalizer disabled: API Key missing")
             self.gemini_model = None
@@ -222,8 +225,15 @@ class SearchEngine:
 
         try:
             genai.configure(api_key=api_key)
-            # Candidate models in order of priority
-            candidate_models = [Config.GEMINI_MODEL, "gemini-2.5-flash", "gemini-2.0-flash", "gemini-flash-latest", "gemini-2.5-pro"]
+            # Candidate models in order of priority starting with gemini-3.6-flash
+            candidate_models = [
+                getattr(Config, "GEMINI_MODEL", "gemini-3.6-flash"),
+                "gemini-3.6-flash",
+                "gemini-2.5-flash",
+                "gemini-2.0-flash",
+                "gemini-flash-latest",
+                "gemini-1.5-flash"
+            ]
             self.gemini_model = None
             
             for m_name in candidate_models:
@@ -239,7 +249,7 @@ class SearchEngine:
                     if res and hasattr(res, "text"):
                         self.gemini_model = model_candidate
                         self.gemini_model_name = m_name
-                        print(f"✅ Gemini Model configured & verified successfully: {m_name}")
+                        print(f"✅ Google Gemini Model configured & verified successfully: {m_name}")
                         break
                 except Exception:
                     continue
@@ -249,11 +259,13 @@ class SearchEngine:
             self.gemini_model = None
 
     def analyze_input_with_gemini(self, image: Optional[Image.Image], text: Optional[str]) -> Dict:
-        """Normalizes query text, validates jewellery content, and assigns input modality."""
-        if self.gemini_model is None:
+        """Normalizes query text, validates jewellery content, and assigns input modality using Gemini 3.6 Flash."""
+        fallback_modality = "image_text" if (image and text) else ("image_only" if image else "text_only")
+
+        if getattr(self, "gemini_model", None) is None:
             return {
                 "is_valid_jewellery": True,
-                "input_type": "text_only",
+                "input_type": fallback_modality,
                 "rewritten_query": text if text else "jewellery",
                 "confidence": 0.5,
                 "reasoning": "Gemini normalizer bypassed.",
@@ -279,50 +291,74 @@ class SearchEngine:
     3. SKETCH VS PHOTO VS TEXT-IMAGE HANDOFF: Extract OCR for handwritten text inside images, design intent for sketches, and materials for real photos.
     4. TEXT & IMAGE REFINEMENT & FUSION RULES: Strip noise and fuse hybrid inputs into a 6-10 word rewritten_query.
     """
-        
-        contents = [system_instruction]
-        if text:
-            contents.append(f"User Text: {text}\n")
-        if image:
-            contents.append("User Image:")
-            contents.append(image)
 
-        candidate_models = [getattr(self, 'gemini_model_name', Config.GEMINI_MODEL), "gemini-2.5-flash", "gemini-2.0-flash", "gemini-flash-latest"]
+        system_instruction += "\n\nCRITICAL: Output ONLY valid JSON without markdown code block backticks."
+
+        contents = []
+        if text:
+            contents.append(f"User Text: {text}")
+        if image:
+            contents.append(image)
+        if not contents:
+            contents.append("Analyze input jewellery and output intent JSON.")
+
+        candidate_models = [
+            getattr(self, 'gemini_model_name', Config.GEMINI_MODEL),
+            "gemini-3.6-flash",
+            "gemini-2.5-flash",
+            "gemini-2.0-flash",
+            "gemini-flash-latest",
+            "gemini-1.5-flash"
+        ]
         
         for m_name in candidate_models:
             try:
-                active_model = genai.GenerativeModel(model_name=m_name)
+                try:
+                    active_model = genai.GenerativeModel(
+                        model_name=m_name,
+                        system_instruction=system_instruction
+                    )
+                except Exception:
+                    active_model = genai.GenerativeModel(model_name=m_name)
+
                 response = active_model.generate_content(
                     contents,
                     generation_config={
                         "response_mime_type": "application/json",
-                        "temperature": 0.3
+                        "temperature": 0.2
                     },
-                    request_options={"timeout": 5.0}
+                    request_options={"timeout": getattr(Config, "GEMINI_TIMEOUT", 30.0)}
                 )
                 response_text = response.text.strip()
                 if response_text.startswith("```json"):
                     response_text = response_text[7:]
+                elif response_text.startswith("```"):
+                    response_text = response_text[3:]
                 if response_text.endswith("```"):
                     response_text = response_text[:-3]
-                
+                response_text = response_text.strip()
+
                 result = json.loads(response_text)
                 if "is_jewellery" in result and "is_valid_jewellery" not in result:
                     result["is_valid_jewellery"] = result["is_jewellery"]
                 
+                # Safeguard modality if image is attached
+                if image and result.get("input_type") in ["text_only", "text"]:
+                    result["input_type"] = fallback_modality
+
                 if hasattr(self, "_gemini_cache"):
                     self._gemini_cache[cache_key] = result
                 return result
             except Exception as err:
-                if "404" in str(err) or "not found" in str(err).lower():
-                    continue  # Try next model candidate if 404
                 print(f"❌ Gemini Exception on model {m_name}: {err}")
-                break
+                if "404" in str(err) or "not found" in str(err).lower():
+                    continue
+                continue
 
         return {
             "gemini_failed": True,
             "is_valid_jewellery": True,
-            "input_type": "text_only",
+            "input_type": fallback_modality,
             "rewritten_query": text if text else "jewellery",
             "confidence": 0.85,
             "reasoning": "Gemini unavailable. Graceful fallback active.",
@@ -455,14 +491,27 @@ class SearchEngine:
         if category and category != "All" and category.lower() not in final_query.lower():
              final_query += f" {category}"
 
-        # Derive effective category filter from Gemini attributes if dropdown is 'All'
-        effective_category = category
-        if (not category or category == "All") and analysis.get('attributes'):
+        # Derive effective category filter
+        effective_category = category if (category and category != "All") else "All"
+        
+        # SMART CATEGORY LOCKING: If dropdown is 'All', but Gemini extracted a clear core jewellery_type, lock effective_category
+        if effective_category == "All" and analysis.get('attributes'):
             extracted_type = analysis['attributes'].get('jewellery_type')
-            if isinstance(extracted_type, str) and extracted_type and extracted_type.lower() not in ["other_jewellery", "jewellery", "all", "none"]:
-                effective_category = extracted_type.strip().lower()
+            if isinstance(extracted_type, str) and extracted_type:
+                extracted_type_lower = extracted_type.strip().lower()
+                core_categories = {"ring", "necklace", "earring", "bracelet", "pendant", "bangle", "choker", "mangalsutra", "anklet"}
+                if extracted_type_lower in core_categories:
+                    effective_category = extracted_type_lower
 
-        input_type = analysis.get('input_type', 'text_only')
+        if image_input:
+            if not text_input or text_input.strip() == "":
+                input_type = "image_only"
+            else:
+                input_type = analysis.get('input_type', 'image_text')
+                if input_type in ["text_only", "text"]:
+                    input_type = "image_text"
+        else:
+            input_type = "text_only"
         
         # PHASE 2: MULTIMODAL VECTOR EMBEDDING & FUSION
         print("\n--- 🧬 [PHASE 2: MULTIMODAL VECTOR EMBEDDING & FUSION] ---")
@@ -471,12 +520,19 @@ class SearchEngine:
         if image_input:
             img_emb = self.encoder.encode_image(image_input)
             
-        weights = {
-            "text_only": (1.0, 0.0),
-            "image_only": (0.4, 0.6) if final_query == "jewellery" else (0.7, 0.3),
-            "image_text": (0.75, 0.25)
-        }
-        w_text, w_img = weights.get(input_type, (1.0, 0.0))
+        # Detect if input is a sketch / hand-drawn drawing to balance weights
+        reasoning_text = analysis.get('reasoning', '').lower()
+        is_sketch = ("sketch" in reasoning_text or "drawing" in reasoning_text or "handwritten" in reasoning_text or analysis.get('attributes', {}).get('design_motif') == 'custom_motif')
+        
+        if not image_input:
+            w_text, w_img = 1.0, 0.0
+        elif is_sketch:
+            # Sketches on white paper carry semantic intent in rewritten query, avoid 90% visual bias towards thin chains
+            w_text, w_img = 0.7, 0.3
+        elif input_type == "image_only":
+            w_text, w_img = 0.5, 0.5
+        else:
+            w_text, w_img = 0.5, 0.5
         
         if w_img > 0 and img_emb is None:
             w_text, w_img = 1.0, 0.0
