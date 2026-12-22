@@ -1,0 +1,15 @@
+name: Keep Hugging Face Space Awake
+
+on:
+  schedule:
+    # Ping every 12 hours so the free HF Space stays awake
+    - cron: "0 */12 * * *"
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping Aurum HF Space /health
+        run: |
+          curl -fsS --max-time 60 "https://qweedsdcbb-jweller-backend.hf.space/health" || echo "Wake-up ping sent"
