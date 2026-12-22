@@ -16,19 +16,21 @@ pydantic>=2.0.0
 torch>=2.2.0
 torchvision>=0.17.0
 transformers>=4.40.0
+open_clip_torch>=2.24.0
 
 # Vector Similarity Search & Data Processing
 faiss-cpu>=1.8.0
 pillow>=10.0.0
 numpy>=1.24.0
 
-# AI / LLM Providers
+# AI / LLM Gateway & Caching
 google-generativeai>=0.8.0
-openai>=1.12.0
+cachetools>=5.3.0
 
 # Pipeline Utilities
 python-dotenv>=1.0.0
 requests>=2.31.0
 tqdm>=4.66.0
-matplotlib>=3.7.0
-opendatasets>=0.1.22
+
+# Testing
+pytest>=8.0.0

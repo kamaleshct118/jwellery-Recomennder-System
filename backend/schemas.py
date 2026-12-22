@@ -3,38 +3,71 @@
 PYDANTIC DATA MODELS & API SCHEMAS (backend/schemas.py)
 ===================================================================================
 Description:
-  Defines strict data schemas for API request payloads and response contracts:
-    - SearchRequest: Ingests user query text, Base64 image payload, limit, and category.
-    - JewelleryItem: Represents a single hydrated product result.
-    - SearchResponse: Response wrapper containing text summary, item list, and intent metadata.
+  Defines strict data schemas for API request payloads and response contracts.
 ===================================================================================
 """
 
-from pydantic import BaseModel
-from typing import List, Optional, Dict, Any
+from typing import Any, Dict, List, Optional
+from pydantic import BaseModel, Field
+
 
 class SearchRequest(BaseModel):
-    """Client Input Schema for POST /api/search"""
-    query: Optional[str] = None              # Raw user search text query
-    image_data: Optional[str] = None         # Base64 encoded image payload
-    limit: Optional[int] = 10                # Result count limit (top_k)
-    category: Optional[str] = "All"          # Optional category filter string ("Rings", etc.)
+    """Client input schema for POST /api/search."""
+    query: Optional[str] = Field(default=None, max_length=500)
+    image_data: Optional[str] = None
+    limit: Optional[int] = Field(default=10, ge=1, le=30)
+    category: Optional[str] = Field(default="All", max_length=64)
+    metal: Optional[str] = Field(default="All", max_length=64)
+    stone: Optional[str] = Field(default="All", max_length=64)
+    occasion: Optional[str] = Field(default="All", max_length=64)
+
 
 class JewelleryItem(BaseModel):
-    """Product Item Schema for individual result items"""
-    id: str                                  # Relative file path identifier
-    name: str                                # Generated human-readable product title
-    category: str                            # Product category string
-    price: str                               # Product price string
-    image: str                               # Image path relative to static server
-    description: str                         # Generated product description
-    material: str                            # Extracted metal finish (e.g. Gold)
-    gemstone: Optional[str] = None           # Extracted gemstone presence (e.g. Diamond)
-    confidence: float                        # Calculated confidence score (0.0 - 1.0)
-    metadata: Dict[str, Any]                 # Full raw metadata dictionary
+    """Product item schema for individual search/collection results."""
+    id: str
+    name: str
+    category: str
+    price: str
+    image: str
+    description: str
+    material: str
+    gemstone: Optional[str] = None
+    occasion: Optional[str] = None
+    confidence: float
+    score_label: Optional[str] = None
+    metadata: Dict[str, Any]
+
 
 class SearchResponse(BaseModel):
-    """Client Output Schema for API search results"""
-    text: str                                # Response message summary
-    items: List[JewelleryItem]               # Array of hydrated product items
-    intent_info: Optional[Dict[str, Any]] = None # Gemini intent debug metadata
+    """Client output schema for API search & collection results."""
+    text: str
+    items: List[JewelleryItem]
+    intent_info: Optional[Dict[str, Any]] = None
+    applied_filters: Optional[Dict[str, str]] = None
+    total_candidates: Optional[int] = None
+
+
+class HealthResponse(BaseModel):
+    """System health check response schema for GET /health."""
+    status: str
+    ready: bool
+    encoder_ready: bool
+    index_ready: bool
+    gemini_ready: bool
+    total_items: int
+
+
+class FilterOption(BaseModel):
+    """Single filter facet value with catalog item count."""
+    value: str
+    label: str
+    count: int
+
+
+class FilterOptionsResponse(BaseModel):
+    """Available catalog filter options and counts for GET /api/filters."""
+    categories: List[FilterOption]
+    metals: List[FilterOption]
+    stones: List[FilterOption]
+    occasions: List[FilterOption]
+    total_items: int

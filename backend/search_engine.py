@@ -1,743 +1,551 @@
 """
 ===================================================================================
-CORE MULTIMODAL SEARCH ENGINE & INTENT PIPELINE (backend/search_engine.py)
+CORE MULTIMODAL SEARCH ENGINE ORCHESTRATOR (backend/search_engine.py)
 ===================================================================================
 Description:
-  Orchestrates the complete search workflow:
-    1. Gemini Intent Normalization: Cleans query text, validates jewellery content, assigns input modality.
-    2. CLIP Feature Encoding: Converts text & image into 512-dim L2-normalized PyTorch vector tensors.
-    3. Multimodal Vector Fusion: Algebraically blends text and image vectors with dynamic scalar weights.
-    4. FAISS Stage 1 Retrieval: Searches candidate vectors in RAM memory index.
-    5. Single O(1) Unified Metadata Lookup: Reads image path and taxonomy attributes in 1 step.
-    6. Stage 2 Refinement: Hard category filtering and exact matrix re-ranking.
-    7. Confidence Scoring: Blends vector similarity (50%), tag match (30%), quality (20%), and Gemini confidence.
+  Thin orchestrator coordinating:
+    - gateway.GeminiGateway  : Intent & security normalization + image_kind detection
+    - encoder.QueryEncoder   : CLIP text/image encoding with letterboxing
+    - retriever.CatalogRetriever : Pre-filtered FAISS retrieval & filter options
+    - reranker               : Honest multi-factor scoring & deterministic hydration
 ===================================================================================
 """
 
-import os
-import sys
-import json
-import random
-import hashlib
+import logging
+import math
+from typing import Any, Dict, Optional, Tuple
 
-# Configure UTF-8 encoding for Windows terminal stdout
-if hasattr(sys.stdout, "reconfigure"):
-    sys.stdout.reconfigure(encoding="utf-8")
-import faiss
-import torch
-import numpy as np
 from PIL import Image
-from typing import List, Dict, Optional, Tuple, Any
-from transformers import CLIPProcessor, CLIPModel
-import io
-import base64
-import google.generativeai as genai
-from google.generativeai.types import HarmCategory, HarmBlockThreshold
-from openai import OpenAI
 
 from config import Config
+from encoder import QueryEncoder
+from gateway import GeminiGateway
+from reranker import hydrate_item, rerank_candidates
+from retriever import CatalogRetriever
+
+logger = logging.getLogger(__name__)
+
+try:
+    import numpy as np
+except ImportError:
+    np = None
+
+GREETINGS = {
+    "hi",
+    "hello",
+    "hey",
+    "greetings",
+    "good morning",
+    "good evening",
+    "who are you",
+    "who r u",
+    "what can you do",
+    "what can u do",
+    "what is this",
+    "help",
+}
+
+CORE_CATEGORIES = {
+    "ring",
+    "necklace",
+    "earring",
+    "bracelet",
+    "pendant",
+    "bangle",
+    "choker",
+    "mangalsutra",
+    "anklet",
+}
+
+EMOJI_MAP = {
+    "💍": "ring",
+    "💎": "diamond",
+    "📿": "necklace",
+    "👑": "bridal jewellery",
+    "✨": "shiny gold",
+    "🌸": "floral motif",
+    "🌺": "floral motif",
+}
+
+JEWELLERY_TERMS = CORE_CATEGORIES | {
+    "brooch",
+    "cufflinks",
+    "gold",
+    "diamond",
+    "silver",
+    "jewellery",
+    "jewelry",
+    "gemstone",
+    "ruby",
+    "emerald",
+    "sapphire",
+    "pearl",
+    "chain",
+    "payal",
+    "kangan",
+    "platinum",
+    "floral",
+    "bridal",
+}
 
 
-class QueryEncoder:
-    """Encodes text queries and PIL images into 512-dim L2-normalized vector embeddings."""
-    def __init__(self, model, processor, device):
-        self.model = model
-        self.processor = processor
-        self.device = device
+def compute_fusion_weights(
+    has_image: bool,
+    has_text: bool,
+    image_kind: str,
+    is_generic_fallback_text: bool = False,
+) -> Tuple[float, float]:
+    """
+    Determines multimodal fusion weights (w_text, w_img) based on image_kind:
+      - text_only (or no image): (1.0, 0.0) -> image encoding skipped
+      - sketch: (0.95, 0.05) -> avoids white-paper doodle noise
+      - photo with no text & generic fallback ("jewellery"): (0.0, 1.0) -> no text dilution
+      - photo: (0.25, 0.75) for photo-only, (0.55, 0.45) for photo+text
+    """
+    if not has_image or image_kind == "text_only":
+        return 1.0, 0.0
+    if image_kind == "sketch":
+        return 0.95, 0.05
+    # Real photograph
+    if not has_text:
+        if is_generic_fallback_text:
+            return 0.0, 1.0
+        return 0.25, 0.75
+    return 0.55, 0.45
 
-    def encode_text(self, text: str) -> np.ndarray:
-        """Tokenizes text string and runs neural forward pass through CLIP Text Encoder."""
-        inputs = self.processor(
-            text=[text],
-            return_tensors="pt",
-            padding=True,
-            truncation=True,
-            max_length=77
+
+def check_embedding_dimension_match(encoder: QueryEncoder, retriever: CatalogRetriever) -> bool:
+    """
+    Startup guard ensuring the loaded encoder output dimension matches the FAISS index.
+    Prevents silent startup followed by crash on first search when swapping 512-D <-> 768-D models.
+    """
+    enc_dim = getattr(encoder, "embedding_dim", None)
+    idx = getattr(retriever, "faiss_index", None)
+    idx_dim = getattr(idx, "d", None) if idx is not None else None
+    if enc_dim is not None and idx_dim is not None and int(enc_dim) != int(idx_dim):
+        logger.error(
+            "Embedding dimension mismatch! Encoder outputs %d-D but FAISS index expects %d-D. "
+            "Rebuild the index with: python backend/pipeline_build/build_faiss_index.py",
+            int(enc_dim),
+            int(idx_dim),
         )
+        return False
+    return True
 
-        input_ids = inputs['input_ids'].to(self.device)
-        attention_mask = inputs['attention_mask'].to(self.device)
 
-        with torch.no_grad():
-            try:
-                text_features = self.model.get_text_features(
-                    input_ids=input_ids,
-                    attention_mask=attention_mask
-                )
-                if hasattr(text_features, 'pooler_output'):
-                    text_features = text_features.pooler_output
-            except Exception:
-                text_output = self.model.text_model(
-                    input_ids=input_ids,
-                    attention_mask=attention_mask
-                )
-                text_features = text_output.pooler_output
-                if hasattr(self.model, 'text_projection'):
-                    text_features = self.model.text_projection(text_features)
+def _blend_embeddings(text_emb, img_emb, w_text: float, w_img: float):
+    if w_text <= 0.0 or text_emb is None:
+        return img_emb
+    if w_img <= 0.0 or img_emb is None:
+        return text_emb
+    if np is not None:
+        t_arr = np.asarray(text_emb, dtype="float32")
+        i_arr = np.asarray(img_emb, dtype="float32")
+        fused = (w_text * t_arr) + (w_img * i_arr)
+        norm = float(np.linalg.norm(fused))
+        return fused / norm if norm > 0 else fused
+    fused = [(w_text * float(a)) + (w_img * float(b)) for a, b in zip(text_emb, img_emb)]
+    norm = math.sqrt(sum(v * v for v in fused))
+    return [v / norm for v in fused] if norm > 0 else fused
 
-            if not isinstance(text_features, torch.Tensor):
-                text_features = torch.tensor(text_features)
 
-            text_features = text_features.float()
-            emb = torch.nn.functional.normalize(text_features, p=2, dim=-1)
-
-        return emb.cpu().numpy()[0]
-
-    def _pad_to_square(self, image: Image.Image, bg_color=(255, 255, 255)) -> Image.Image:
-        """Pads RGB PIL image with neutral white canvas background to maintain aspect ratio without cropping edges."""
-        w, h = image.size
-        if w == h:
-            return image
-        max_side = max(w, h)
-        padded_img = Image.new("RGB", (max_side, max_side), bg_color)
-        offset = ((max_side - w) // 2, (max_side - h) // 2)
-        padded_img.paste(image, offset)
-        return padded_img
-
-    def encode_image(self, image: Image.Image) -> np.ndarray:
-        """Preprocesses RGB PIL image with letterbox padding and runs neural forward pass through CLIP Vision Encoder."""
-        padded_image = self._pad_to_square(image)
-        inputs = self.processor(
-            images=padded_image,
-            return_tensors="pt",
-            padding=True
-        )
-
-        pixel_values = inputs['pixel_values'].to(self.device)
-
-        with torch.no_grad():
-            try:
-                image_features = self.model.get_image_features(pixel_values=pixel_values)
-                if hasattr(image_features, 'pooler_output'):
-                    image_features = image_features.pooler_output
-            except Exception:
-                vision_output = self.model.vision_model(pixel_values=pixel_values)
-                image_features = vision_output.pooler_output
-                if hasattr(self.model, 'visual_projection'):
-                    image_features = self.model.visual_projection(image_features)
-
-            if not isinstance(image_features, torch.Tensor):
-                image_features = torch.tensor(image_features)
-
-            image_features = image_features.float()
-            emb = torch.nn.functional.normalize(image_features, p=2, dim=-1)
-
-        return emb.cpu().numpy()[0]
+def _active_filter_value(value: Optional[str]) -> str:
+    return value.strip() if (value and value.strip()) else "All"
 
 
 class SearchEngine:
-    """Singleton Search Engine managing system state in RAM, Gemini normalization, and FAISS retrieval."""
+    """Singleton orchestrator composing gateway, encoder, retriever, and reranker."""
+
     _instance = None
 
     def __new__(cls):
         if cls._instance is None:
             cls._instance = super(SearchEngine, cls).__new__(cls)
             cls._instance.initialized = False
+            cls._instance.retriever = CatalogRetriever()
+            cls._instance.encoder = QueryEncoder()
+            cls._instance.gateway = GeminiGateway()
         return cls._instance
 
-    def initialize(self):
-        """Loads FAISS index, unified metadata array, and CLIP neural weights into memory on server startup."""
+    def initialize(self) -> None:
+        """Loads FAISS index, metadata store, CLIP encoder, and Gemini gateway once on startup."""
         if self.initialized:
             return
-        
-        print("🚀 Initializing Search Engine Pipeline...")
-        self.device = "cuda" if torch.cuda.is_available() else "cpu"
-        print(f"🔧 Computation Device: {self.device}")
 
-        self._load_system_state()
-        self._load_models()
-        self._configure_gemini()
-        self._gemini_cache = {}
-        
+        logger.info("Initializing Aurum Search Engine pipeline...")
+        self.retriever.load()
+        self.encoder.load()
+        self.gateway.initialize()
+        self._dim_compatible = check_embedding_dimension_match(self.encoder, self.retriever)
         self.initialized = True
-        print("✅ Search Engine Pipeline Fully Initialized.")
+        logger.info(
+            "Search Engine ready (index=%s, encoder=%s, dim_ok=%s, gemini=%s, items=%d).",
+            self.retriever.ready,
+            self.encoder.ready,
+            self._dim_compatible,
+            self.gateway.ready,
+            self.retriever.total_items,
+        )
 
-    def _load_system_state(self):
-        """Loads data artifacts from faiss_index/ and unified metadata array."""
-        print(f"📂 Loading data artifacts from {Config.SAVE_DIR}...")
-        
-        if not os.path.exists(Config.SAVE_DIR):
-            if os.path.exists("data/faiss_index"):
-                 Config.SAVE_DIR = "data/faiss_index"
-
-        try:
-            self.image_embeddings = np.load(os.path.join(Config.SAVE_DIR, "image_embeddings.npy"))
-            
-            try:
-                self.faiss_index = faiss.read_index(os.path.join(Config.SAVE_DIR, "jewellery_faiss.index"))
-            except Exception:
-                self.faiss_index = faiss.read_index(os.path.join(Config.SAVE_DIR, "faiss_index.bin"))
-                
-            # Load Unified Metadata Array (Direct O(1) Index Lookup)
-            meta_path = os.path.join(Config.SAVE_DIR, "metadata.json")
-            if os.path.exists(meta_path):
-                with open(meta_path, "r", encoding="utf-8") as f:
-                    self.metadata_store = json.load(f)
-            else:
-                # Fallback legacy multi-file loader
-                image_ids_path = os.path.join(Config.SAVE_DIR, "image_ids.json")
-                with open(image_ids_path, "r", encoding="utf-8") as f:
-                    image_ids = json.load(f)
-                
-                raw_meta_path = Config.METADATA_PATH
-                raw_store = {}
-                if os.path.exists(raw_meta_path):
-                    with open(raw_meta_path, "r", encoding="utf-8") as f:
-                        raw_store = json.load(f)
-                        
-                self.metadata_store = []
-                for img_id in image_ids:
-                    self.metadata_store.append({
-                        "id": img_id,
-                        "attributes": raw_store.get(img_id, {})
-                    })
-
-            print(f"✅ Loaded {len(self.image_embeddings)} embeddings into RAM")
-            print(f"✅ FAISS index contains {self.faiss_index.ntotal} items")
-            print(f"✅ Unified metadata store loaded ({len(self.metadata_store)} records)")
-            
-            self.is_flat_index = isinstance(self.faiss_index, faiss.IndexFlatIP)
-            if not self.is_flat_index:
-                self.original_embeddings = self.image_embeddings.copy()
-            else:
-                self.original_embeddings = None
-                
-        except Exception as e:
-            print(f"❌ Error loading system state: {e}")
-            raise e
-
-    def _load_models(self):
-        """Loads OpenAI CLIP neural model parameters."""
-        print(f"📥 Loading CLIP model: {Config.CLIP_MODEL}...")
-        self.clip_model = CLIPModel.from_pretrained(Config.CLIP_MODEL).to(self.device)
-        self.clip_processor = CLIPProcessor.from_pretrained(Config.CLIP_MODEL)
-        self.clip_model.eval()
-        self.encoder = QueryEncoder(self.clip_model, self.clip_processor, self.device)
-        print("✅ CLIP model loaded successfully")
-
-    def _configure_gemini(self):
-        """Configures Google Gemini Generative AI SDK with auto-fallback candidate models."""
-        api_key = getattr(Config, "GOOGLE_API_KEY", None) or os.getenv("GOOGLE_API_KEY") or os.getenv("GEMINI_API_KEY")
-        if not api_key:
-            print("⚠️ Gemini intent normalizer disabled: API Key missing")
-            self.gemini_model = None
-            return
-
-        try:
-            genai.configure(api_key=api_key)
-            # Candidate models in order of priority starting with gemini-3.6-flash
-            candidate_models = [
-                getattr(Config, "GEMINI_MODEL", "gemini-3.6-flash"),
-                "gemini-3.6-flash",
-                "gemini-2.5-flash",
-                "gemini-2.0-flash",
-                "gemini-flash-latest",
-                "gemini-1.5-flash"
-            ]
-            self.gemini_model = None
-            
-            for m_name in candidate_models:
-                try:
-                    model_candidate = genai.GenerativeModel(
-                        model_name=m_name,
-                        safety_settings={
-                            HarmCategory.HARM_CATEGORY_DANGEROUS_CONTENT: HarmBlockThreshold.BLOCK_NONE
-                        }
-                    )
-                    # Test generation to verify model works
-                    res = model_candidate.generate_content("Ping")
-                    if res and hasattr(res, "text"):
-                        self.gemini_model = model_candidate
-                        self.gemini_model_name = m_name
-                        print(f"✅ Google Gemini Model configured & verified successfully: {m_name}")
-                        break
-                except Exception:
-                    continue
-                    
-        except Exception as e:
-            print(f"❌ Failed to initialize Gemini API: {e}")
-            self.gemini_model = None
-
-    def analyze_input_with_gemini(self, image: Optional[Image.Image], text: Optional[str]) -> Dict:
-        """Normalizes query text, validates jewellery content, and assigns input modality using Gemini 3.6 Flash."""
-        fallback_modality = "image_text" if (image and text) else ("image_only" if image else "text_only")
-
-        if getattr(self, "gemini_model", None) is None:
-            return {
-                "is_valid_jewellery": True,
-                "input_type": fallback_modality,
-                "rewritten_query": text if text else "jewellery",
-                "confidence": 0.5,
-                "reasoning": "Gemini normalizer bypassed.",
-                "attributes": {}
-            }
-
-        # Check in-memory intent cache for identical query/image
-        img_info = f"{image.size}_{image.mode}" if image else "no_image"
-        cache_key = hashlib.md5((str(text) + img_info).encode()).hexdigest()
-        if hasattr(self, "_gemini_cache") and cache_key in self._gemini_cache:
-            print("  ⚡ [GEMINI INTENT CACHE HIT] Reusing verified intent analysis.")
-            return self._gemini_cache[cache_key]
-
-        prompt_path = os.path.join(Config.BACKEND_DIR, "prompts", "gemini_gateway_prompt.txt")
-        if os.path.exists(prompt_path):
-            with open(prompt_path, "r", encoding="utf-8") as f:
-                system_instruction = f.read()
-        else:
-            system_instruction = """
-    You are an AI Security & Intent Gateway for a Luxury Jewellery Search Engine.
-    1. STRICT SECURITY & CIRCUIT BREAKER RULE: Set "is_valid_jewellery": false for non-jewellery input.
-    2. ALLOWED TAXONOMY VALUES: Match jewellery_type, metal_finish, stone_presence, design_motif, occasion strictly.
-    3. SKETCH VS PHOTO VS TEXT-IMAGE HANDOFF: Extract OCR for handwritten text inside images, design intent for sketches, and materials for real photos.
-    4. TEXT & IMAGE REFINEMENT & FUSION RULES: Strip noise and fuse hybrid inputs into a 6-10 word rewritten_query.
-    """
-
-        system_instruction += "\n\nCRITICAL: Output ONLY valid JSON without markdown code block backticks."
-
-        contents = []
-        if text:
-            contents.append(f"User Text: {text}")
-        if image:
-            contents.append(image)
-        if not contents:
-            contents.append("Analyze input jewellery and output intent JSON.")
-
-        candidate_models = [
-            getattr(self, 'gemini_model_name', Config.GEMINI_MODEL),
-            "gemini-3.6-flash",
-            "gemini-2.5-flash",
-            "gemini-2.0-flash",
-            "gemini-flash-latest",
-            "gemini-1.5-flash"
-        ]
-        
-        for m_name in candidate_models:
-            try:
-                try:
-                    active_model = genai.GenerativeModel(
-                        model_name=m_name,
-                        system_instruction=system_instruction
-                    )
-                except Exception:
-                    active_model = genai.GenerativeModel(model_name=m_name)
-
-                response = active_model.generate_content(
-                    contents,
-                    generation_config={
-                        "response_mime_type": "application/json",
-                        "temperature": 0.2
-                    },
-                    request_options={"timeout": getattr(Config, "GEMINI_TIMEOUT", 30.0)}
-                )
-                response_text = response.text.strip()
-                if response_text.startswith("```json"):
-                    response_text = response_text[7:]
-                elif response_text.startswith("```"):
-                    response_text = response_text[3:]
-                if response_text.endswith("```"):
-                    response_text = response_text[:-3]
-                response_text = response_text.strip()
-
-                result = json.loads(response_text)
-                if "is_jewellery" in result and "is_valid_jewellery" not in result:
-                    result["is_valid_jewellery"] = result["is_jewellery"]
-                
-                # Safeguard modality if image is attached
-                if image and result.get("input_type") in ["text_only", "text"]:
-                    result["input_type"] = fallback_modality
-
-                if hasattr(self, "_gemini_cache"):
-                    self._gemini_cache[cache_key] = result
-                return result
-            except Exception as err:
-                print(f"❌ Gemini Exception on model {m_name}: {err}")
-                if "404" in str(err) or "not found" in str(err).lower():
-                    continue
-                continue
-
+    def get_status(self) -> Dict[str, Any]:
+        encoder_ready = self.encoder.ready
+        index_ready = self.retriever.ready
+        gemini_ready = self.gateway.ready
+        dim_ok = getattr(self, "_dim_compatible", True)
+        ready = encoder_ready and index_ready and dim_ok
         return {
-            "gemini_failed": True,
-            "is_valid_jewellery": True,
-            "input_type": fallback_modality,
-            "rewritten_query": text if text else "jewellery",
-            "confidence": 0.85,
-            "reasoning": "Gemini unavailable. Graceful fallback active.",
-            "attributes": {}
+            "status": "ok" if ready else "degraded",
+            "ready": ready,
+            "encoder_ready": encoder_ready,
+            "index_ready": index_ready,
+            "gemini_ready": gemini_ready,
+            "total_items": self.retriever.total_items,
         }
 
-    def _calculate_confidence(self, query_emb: np.ndarray, result_emb: np.ndarray, attributes: Dict, query_text: str) -> Dict:
-        """Calculates multi-factor confidence combining similarity, tag match, and quality."""
-        sim_confidence = float(np.dot(query_emb, result_emb))
-        
-        query_keywords = set(query_text.lower().split())
-        meta_values = set()
-        for attr_data in attributes.values():
-            if isinstance(attr_data, dict):
-                meta_values.add(attr_data.get('primary', '').lower())
-                meta_values.update([s.lower() for s in attr_data.get('secondary', [])])
-                
-        overlap = len(query_keywords & meta_values) / len(query_keywords) if query_keywords else 0
-        meta_confidence = min(overlap * 2, 1.0)
-        
-        norm = np.linalg.norm(result_emb)
-        quality_confidence = 1.0 - abs(norm - 1.0)
-        
-        # Metal finish distinction weight boosting
-        metal_keywords = {"platinum", "white_gold", "rose_gold", "yellow_gold", "silver"}
-        is_metal_query = bool(query_keywords & metal_keywords)
-        
-        if is_metal_query:
-            w_sim, w_meta, w_qual = 0.55, 0.35, 0.10
-        else:
-            w_sim, w_meta, w_qual = 0.65, 0.25, 0.10
-            
-        raw_score = (w_sim * sim_confidence) + (w_meta * meta_confidence) + (w_qual * quality_confidence)
-        
-        # Calibrate match score for intuitive luxury UI presentation (80% - 98% range)
-        calibrated_score = 0.70 + (raw_score * 0.45)
-        final_confidence = min(round(calibrated_score, 3), 0.99)
-        
-        return {
-            'overall': final_confidence,
-            'similarity': round(sim_confidence, 3),
-            'metadata_match': round(meta_confidence, 3)
-        }
+    def get_filter_options(self) -> Dict[str, Any]:
+        return self.retriever.get_filter_options()
 
-    def search(self, text_input: Optional[str], image_input: Optional[Image.Image], top_k: int = 10, category: str = "All") -> Dict:
-        """Main Search Pipeline execution method using single O(1) unified metadata lookup."""
+    def _apply_fallback_domain_check(
+        self,
+        analysis: Dict[str, Any],
+        query_text: Optional[str],
+        has_image: bool,
+        category: str,
+    ) -> Dict[str, Any]:
+        translated = query_text or ""
+        for emoji, word in EMOJI_MAP.items():
+            if emoji in translated:
+                translated = translated.replace(emoji, f" {word} ")
+        translated = translated.strip()
+
+        words = set(translated.lower().split()) if translated else set()
+        has_domain_overlap = bool(words & JEWELLERY_TERMS) or has_image
+
+        updated = dict(analysis)
+        updated["is_valid_jewellery"] = has_domain_overlap
+        updated["input_type"] = "text_only" if not has_image else ("image_text" if query_text else "image_only")
+        updated["image_kind"] = "photo" if has_image else "text_only"
+        updated["rewritten_query"] = (
+            translated if (translated and has_domain_overlap) else (category if category != "All" else "jewellery")
+        )
+        updated["attributes"] = {}
+        updated["reasoning"] = (
+            f"I am an AI assistant specializing exclusively in fine luxury jewellery. "
+            f"'{query_text}' is not related to jewellery."
+            if not has_domain_overlap
+            else "Local search fallback active."
+        )
+        return updated
+
+    def search(
+        self,
+        text_input: Optional[str] = None,
+        image_input: Optional[Image.Image] = None,
+        image_bytes: Optional[bytes] = None,
+        top_k: int = 10,
+        category: str = "All",
+        metal: str = "All",
+        stone: str = "All",
+        occasion: str = "All",
+    ) -> Dict[str, Any]:
+        """Runs the multimodal search pipeline with pre-filtering and honest scoring."""
         query_text = text_input.strip() if text_input else None
-        
-        # If no query text or image, default to active category or generic jewellery search
-        if not query_text and not image_input:
-            if category and category != "All":
-                query_text = category
-            else:
-                query_text = "jewellery"
+        has_image = image_input is not None
+        has_text = bool(query_text)
 
-        print("\n" + "="*80)
-        print("🔍 [AURUM AI SEARCH ENGINE PIPELINE STARTED]")
-        print(f"📥 Input Query: '{query_text}' | Category Filter: '{category}' | Top K: {top_k} | Image Provided: {'YES' if image_input else 'NO'}")
-        print("="*80)
+        category = _active_filter_value(category)
+        metal = _active_filter_value(metal)
+        stone = _active_filter_value(stone)
+        occasion = _active_filter_value(occasion)
+        top_k = max(1, min(int(top_k or Config.DEFAULT_TOP_K), Config.MAX_TOP_K))
 
-        # GREETING HANDLER: For conversational greetings ('hi', 'hello'), return a fresh diverse collection showcase!
-        greetings = {"hi", "hello", "hey", "greetings", "good morning", "good evening", "who are you", "what can you do"}
-        if not image_input and query_text and query_text.lower() in greetings:
-            print("\n--- 👋 [PHASE 1: GREETING DETECTED -> RETURNING DIVERSE SHOWCASE COLLECTION] ---")
-            showcase_results = self.get_random_items(limit=top_k, category="All")
+        if not query_text and not has_image:
+            query_text = category if category != "All" else "jewellery"
+
+        applied_filters = {
+            "category": category,
+            "metal": metal,
+            "stone": stone,
+            "occasion": occasion,
+        }
+
+        logger.info(
+            "Search request: query=%r has_image=%s top_k=%d filters=%s",
+            query_text,
+            has_image,
+            top_k,
+            applied_filters,
+        )
+
+        if not self.retriever.ready or not self.encoder.ready:
             return {
-                "text": "Hello! Welcome to the Aurum Jewellery Recommender System. I am your AI assistant for discovering luxury rings, necklaces, earrings, bracelets, and fine jewellery. How can I help you find the perfect piece today?",
-                "items": showcase_results['items'],
-                "intent_info": {"is_valid_jewellery": True, "input_type": "text_only", "rewritten_query": "jewellery"}
+                "error": "Search engine is not ready. Verify the FAISS index and embedding model are loaded.",
+                "status_code": 503,
+                "items": [],
+                "intent_info": None,
+                "applied_filters": applied_filters,
+                "total_candidates": 0,
             }
 
-        # PHASE 1: DIRECT PILL OPTIMIZATION & INTENT ANALYSIS
-        core_categories = {"ring", "necklace", "earring", "bracelet", "pendant", "bangle", "choker", "mangalsutra", "anklet"}
-        if not image_input and query_text and query_text.lower() in core_categories:
-            print("\n--- ⚡ [PHASE 1: CATEGORY PILL FAST-PATH OPTIMIZATION] ---")
-            print(f"  ├─ Fast-Path Category Detected: '{query_text}'")
-            print("  └─ Bypassing LLM gateway network latency.")
+        if not getattr(self, "_dim_compatible", True):
+            return {
+                "error": (
+                    "Embedding model dimension does not match the FAISS index on disk. "
+                    "Rebuild the index with: python backend/pipeline_build/build_faiss_index.py"
+                ),
+                "status_code": 503,
+                "items": [],
+                "intent_info": None,
+                "applied_filters": applied_filters,
+                "total_candidates": 0,
+            }
+
+        # Fast-path 1: Greeting
+        if not has_image and query_text and query_text.lower() in GREETINGS:
+            showcase = self.get_random_items(limit=top_k, category="All")
+            return {
+                "text": (
+                    "Hello! Welcome to the Aurum Jewellery Recommender System. "
+                    "I am your AI assistant for discovering luxury rings, necklaces, earrings, "
+                    "bracelets, and fine jewellery. How can I help you find the perfect piece today?"
+                ),
+                "items": showcase["items"],
+                "intent_info": {
+                    "is_valid_jewellery": True,
+                    "input_type": "text_only",
+                    "image_kind": "text_only",
+                    "rewritten_query": "jewellery",
+                },
+                "applied_filters": applied_filters,
+                "total_candidates": showcase.get("total_candidates", len(showcase["items"])),
+            }
+
+        # Fast-path 2: Direct category pill query (skip LLM gateway latency)
+        if not has_image and query_text and query_text.lower() in CORE_CATEGORIES:
             analysis = {
                 "is_valid_jewellery": True,
                 "input_type": "text_only",
-                "rewritten_query": query_text,
+                "image_kind": "text_only",
+                "rewritten_query": query_text.lower(),
                 "confidence": 1.0,
-                "reasoning": "Direct Category Pill Fast-Track",
-                "attributes": {"jewellery_type": query_text.lower()}
+                "reasoning": f"Showing top matches for {query_text.lower()}s.",
+                "attributes": {"jewellery_type": query_text.lower()},
             }
         else:
-            print("\n--- 🧠 [PHASE 1: LLM INTENT ANALYSIS & SECURITY GATEWAY] ---")
-            analysis = self.analyze_input_with_gemini(image_input, query_text)
+            analysis = self.gateway.analyze(
+                image=image_input,
+                text=query_text,
+                image_bytes=image_bytes,
+            )
 
-        # Gemini Fallback Defense: If Gemini is unavailable/rate-limited, continue CLIP search gracefully
-        if analysis.get('gemini_failed'):
-            print("  ⚠️ Gemini Model unavailable or rate-limited. Activating Graceful Local CLIP Fallback.")
-            
-            # Emoji Translation Map for fallback
-            emoji_map = {"💍": "ring", "💎": "diamond", "📿": "necklace", "👑": "bridal jewellery", "✨": "shiny gold", "🌸": "floral motif", "🌺": "floral motif"}
-            translated_query = query_text or ""
-            for em, word in emoji_map.items():
-                if em in translated_query:
-                    translated_query = translated_query.replace(em, f" {word} ")
-            
-            # Domain check for fallback: verify if query overlaps with jewellery taxonomy terms
-            jewellery_terms = {"ring", "necklace", "earring", "bracelet", "pendant", "bangle", "choker", "mangalsutra", "anklet", "brooch", "cufflinks", "gold", "diamond", "silver", "jewellery", "jewelry", "gemstone", "ruby", "emerald", "sapphire", "pearl", "chain", "payal", "kangan"}
-            query_words = set(translated_query.lower().split()) if translated_query else set()
-            has_domain_overlap = bool(query_words & jewellery_terms) or (image_input is not None)
-            
-            analysis['is_valid_jewellery'] = has_domain_overlap
-            analysis['input_type'] = 'text_only' if not image_input else ('image_text' if query_text else 'image_only')
-            analysis['rewritten_query'] = translated_query.strip() if (translated_query.strip() and has_domain_overlap) else (category if category != 'All' else 'jewellery')
-            analysis['attributes'] = {}
-            analysis['reasoning'] = f"I am an AI assistant specializing exclusively in fine luxury jewellery. '{query_text}' is not related to jewellery." if not has_domain_overlap else "Local CLIP Fallback active."
+        if analysis.get("gemini_failed"):
+            analysis = self._apply_fallback_domain_check(
+                analysis=analysis,
+                query_text=query_text,
+                has_image=has_image,
+                category=category,
+            )
 
-        print(f"  ├─ Is Valid Jewellery    : {analysis.get('is_valid_jewellery')}")
-        print(f"  ├─ Input Type            : {analysis.get('input_type')}")
-        print(f"  ├─ Rewritten Query       : '{analysis.get('rewritten_query')}'")
-        print(f"  ├─ Gateway Reasoning     : '{analysis.get('reasoning')}'")
-        print(f"  └─ Extracted Attributes  : {json.dumps(analysis.get('attributes', {}))}")
+        # Security / domain gate
+        if not analysis.get("is_valid_jewellery", True):
+            logger.info("Query rejected by gateway as non-jewellery: %r", query_text)
+            random_results = self.get_random_items(
+                limit=top_k,
+                category=category,
+                metal=metal,
+                stone=stone,
+                occasion=occasion,
+            )
+            rejection_text = (
+                analysis.get("reasoning")
+                or f"I am an AI assistant specializing exclusively in fine luxury jewellery. '{query_text}' is not related to jewellery."
+            )
+            return {
+                "text": rejection_text,
+                "items": random_results["items"],
+                "intent_info": analysis,
+                "applied_filters": applied_filters,
+                "total_candidates": random_results.get("total_candidates", 0),
+                "reasoning": rejection_text,
+            }
 
-        if not analysis.get('is_valid_jewellery', True):
-             print("\n  ❌ SECURITY GATEWAY REJECTED QUERY: Content not related to jewellery.")
-             random_results = self.get_random_items(limit=top_k, category=category)
-             rejection_text = analysis.get('reasoning') or f"I am an AI assistant specializing exclusively in fine luxury jewellery. '{query_text}' is not related to jewellery."
-             return {
-                 "text": rejection_text,
-                 "items": random_results['items'],
-                 "intent_info": analysis,
-                 "reasoning": rejection_text
-             }
+        final_query = (analysis.get("rewritten_query") or query_text or "jewellery").strip()
+        if category != "All" and category.lower() not in final_query.lower():
+            final_query = f"{final_query} {category}"
 
-        final_query = analysis.get('rewritten_query', '')
-        if category and category != "All" and category.lower() not in final_query.lower():
-             final_query += f" {category}"
+        # Smart category lock when user left dropdown on 'All'
+        effective_category = category
+        extracted_attrs = analysis.get("attributes") or {}
+        if effective_category == "All" and isinstance(extracted_attrs, dict):
+            extracted_type = extracted_attrs.get("jewellery_type")
+            if isinstance(extracted_type, str) and extracted_type.strip().lower() in CORE_CATEGORIES:
+                effective_category = extracted_type.strip().lower()
 
-        # Derive effective category filter
-        effective_category = category if (category and category != "All") else "All"
-        
-        # SMART CATEGORY LOCKING: If dropdown is 'All', but Gemini extracted a clear core jewellery_type, lock effective_category
-        if effective_category == "All" and analysis.get('attributes'):
-            extracted_type = analysis['attributes'].get('jewellery_type')
-            if isinstance(extracted_type, str) and extracted_type:
-                extracted_type_lower = extracted_type.strip().lower()
-                core_categories = {"ring", "necklace", "earring", "bracelet", "pendant", "bangle", "choker", "mangalsutra", "anklet"}
-                if extracted_type_lower in core_categories:
-                    effective_category = extracted_type_lower
+        # Respect explicit image_kind from gateway
+        image_kind = str(analysis.get("image_kind") or ("photo" if has_image else "text_only")).lower()
+        if image_kind not in {"photo", "sketch", "text_only"}:
+            image_kind = "photo" if has_image else "text_only"
 
-        if image_input:
-            if not text_input or text_input.strip() == "":
-                input_type = "image_only"
-            else:
-                input_type = analysis.get('input_type', 'image_text')
-                if input_type in ["text_only", "text"]:
-                    input_type = "image_text"
-        else:
-            input_type = "text_only"
-        
-        # PHASE 2: MULTIMODAL VECTOR EMBEDDING & FUSION
-        print("\n--- 🧬 [PHASE 2: MULTIMODAL VECTOR EMBEDDING & FUSION] ---")
-        query_emb = self.encoder.encode_text(final_query)
-        img_emb = None
-        if image_input:
-            img_emb = self.encoder.encode_image(image_input)
-            
-        # Detect if input is a sketch / hand-drawn drawing to balance weights
-        reasoning_text = analysis.get('reasoning', '').lower()
-        is_sketch = ("sketch" in reasoning_text or "drawing" in reasoning_text or "handwritten" in reasoning_text or analysis.get('attributes', {}).get('design_motif') == 'custom_motif')
-        
-        if not image_input:
-            w_text, w_img = 1.0, 0.0
-        elif is_sketch:
-            # Sketches on white paper carry semantic intent in rewritten query, avoid 90% visual bias towards thin chains
-            w_text, w_img = 0.7, 0.3
-        elif input_type == "image_only":
-            w_text, w_img = 0.5, 0.5
-        else:
-            w_text, w_img = 0.5, 0.5
-        
-        if w_img > 0 and img_emb is None:
-            w_text, w_img = 1.0, 0.0
-            
-        if w_img > 0 and img_emb is not None:
-            final_emb = (w_text * query_emb) + (w_img * img_emb)
-            final_emb = final_emb / np.linalg.norm(final_emb)
-        else:
-            final_emb = query_emb
-
-        print(f"  ├─ Fused Query Text      : '{final_query}'")
-        print(f"  ├─ Fusion Weights        : Text Weight={w_text}, Image Weight={w_img}")
-        print(f"  └─ Vector Embedding Dim  : {final_emb.shape[0]}-D Normalized Vector")
-
-        # PHASE 3: FAISS VECTOR RETRIEVAL & STRICT CATEGORY FILTERING
-        print("\n--- 🎯 [PHASE 3: FAISS VECTOR RETRIEVAL & CATEGORY FILTERING] ---")
-        base_k = max(Config.RERANK_K, top_k * 2)
-        retrieval_k = base_k * 2 if effective_category != "All" else base_k
-
-        scores, indices = self.faiss_index.search(
-            np.array([final_emb]).astype("float32"),
-            retrieval_k
+        is_generic_fallback = (
+            not has_text
+            and final_query.lower() in {"jewellery", "jewelry", "all"}
         )
-        
-        candidates = indices[0]
-        valid_candidates = []
+        w_text, w_img = compute_fusion_weights(
+            has_image=has_image,
+            has_text=has_text,
+            image_kind=image_kind,
+            is_generic_fallback_text=is_generic_fallback,
+        )
 
-        # Single O(1) Index Lookup loop
-        for i in candidates:
-             if i != -1 and i < len(self.metadata_store):
-                  item_record = self.metadata_store[i]
-                  if effective_category and effective_category != "All":
-                      attributes = item_record.get('attributes', {})
-                      primary_type = attributes.get('jewellery_type', {}).get('primary', '').lower().strip()
-                      img_id = item_record.get('id', '').lower()
-                      
-                      category_core = effective_category.lower().strip()
-                      if category_core.endswith('s') and len(category_core) > 1: 
-                          category_core = category_core[:-1]
-                      
-                      # Strict exact check: Must match primary_type OR exact path folder name
-                      # This prevents substring leakage like "ring" matching "earring" or noisy secondary tags
-                      path_parts = [p.lower() for p in img_id.replace('\\', '/').split('/')]
-                      is_match = (primary_type == category_core) or (category_core in path_parts)
-                      
-                      if not is_match:
-                          continue
-                  valid_candidates.append(i)
+        # Encode only the active modalities (skip text on pure image fallback; skip image on text_only)
+        text_emb = self.encoder.encode_text(final_query) if w_text > 0.0 else None
+        img_emb = self.encoder.encode_image(image_input) if (has_image and w_img > 0.0) else None
+        if img_emb is None and text_emb is None:
+            text_emb = self.encoder.encode_text(final_query)
+            w_text, w_img = 1.0, 0.0
+        elif img_emb is None:
+            w_text, w_img = 1.0, 0.0
+        elif text_emb is None:
+            w_text, w_img = 0.0, 1.0
 
-        print(f"  ├─ FAISS Candidates Retrieved : {len(candidates)}")
-        print(f"  ├─ Category Filter Applied    : '{effective_category}' (Requested: '{category}')")
-        print(f"  └─ Valid Filtered Candidates  : {len(valid_candidates)} items (Filtered Out: {len(candidates) - len(valid_candidates)})")
+        final_emb = _blend_embeddings(text_emb, img_emb, w_text=w_text, w_img=w_img)
 
-        if not valid_candidates:
-             print("  ⚠️ No exact FAISS matches for category filter. Falling back to collection items.")
-             if category != "All":
-                  random_results = self.get_random_items(limit=top_k, category=category)
-                  return {
-                      "text": f"Here are luxury {category} recommendations matching your style.",
-                      "items": random_results['items'],
-                  }
-             return {"items": [], "text": "No results found."}
-            
-        if self.original_embeddings is not None:
-            candidate_embs = self.original_embeddings[valid_candidates]
+        logger.info(
+            "Encoded query: image_kind=%s weights=(text=%.2f, img=%.2f) effective_category=%s",
+            image_kind,
+            w_text,
+            w_img,
+            effective_category,
+        )
+
+        # Pre-filtered retrieval (fetch wider pool for MMR diversity)
+        retrieval_limit = min(max(top_k * 2, top_k), Config.MAX_TOP_K * 2)
+        candidates, total_candidates = self.retriever.retrieve(
+            query_emb=final_emb,
+            top_k=retrieval_limit,
+            category=effective_category,
+            metal=metal,
+            stone=stone,
+            occasion=occasion,
+        )
+
+        # Graceful filter relaxation (occasion -> stone -> metal, keeping category locked)
+        relaxed_filters = []
+        eff_metal, eff_stone, eff_occasion = metal, stone, occasion
+        if not candidates:
+            relax_plan = [
+                ("occasion", eff_occasion),
+                ("stone", eff_stone),
+                ("metal", eff_metal),
+            ]
+            for field_name, current_val in relax_plan:
+                if current_val == "All":
+                    continue
+                if field_name == "occasion":
+                    eff_occasion = "All"
+                elif field_name == "stone":
+                    eff_stone = "All"
+                elif field_name == "metal":
+                    eff_metal = "All"
+                relaxed_filters.append(field_name)
+                candidates, total_candidates = self.retriever.retrieve(
+                    query_emb=final_emb,
+                    top_k=retrieval_limit,
+                    category=effective_category,
+                    metal=eff_metal,
+                    stone=eff_stone,
+                    occasion=eff_occasion,
+                )
+                if candidates:
+                    logger.info("Gracefully relaxed filters %s -> found %d candidates.", relaxed_filters, total_candidates)
+                    break
+
+        if not candidates:
+            if any(val != "All" for val in (category, metal, stone, occasion)):
+                return {
+                    "text": "No exact matches found for the selected filters. Try broadening one or more filters.",
+                    "items": [],
+                    "intent_info": analysis,
+                    "applied_filters": applied_filters,
+                    "total_candidates": 0,
+                }
+            random_results = self.get_random_items(limit=top_k, category="All")
+            return {
+                "text": "No exact matches found. Exploring curated pieces instead.",
+                "items": random_results["items"],
+                "intent_info": analysis,
+                "applied_filters": applied_filters,
+                "total_candidates": random_results.get("total_candidates", 0),
+            }
+
+        # Honest multi-factor reranking with soft intent boosts, synonym groups & MMR diversity
+        items = rerank_candidates(
+            candidates=candidates,
+            query_emb=final_emb,
+            query_text=final_query,
+            gateway_confidence=float(analysis.get("confidence", 0.8)),
+            query_attributes=extracted_attrs if isinstance(extracted_attrs, dict) else None,
+            top_k=top_k,
+            enable_mmr=True,
+        )
+
+        raw_reasoning = (analysis.get("reasoning") or "").strip()
+        lower_r = raw_reasoning.lower()
+        is_robotic = (
+            lower_r.startswith("the user")
+            or lower_r.startswith("user is ")
+            or "valid fine jewellery" in lower_r
+            or "valid jewellery search" in lower_r
+            or "clean search query" in lower_r
+            or "refined it to" in lower_r
+        )
+
+        if relaxed_filters:
+            relaxed_str = ", ".join(relaxed_filters)
+            response_text = (
+                f"I broadened the {relaxed_str} filter slightly so you can see "
+                f"{len(items)} closest pieces from our collection."
+            )
+        elif analysis.get("gemini_failed") or analysis.get("gemini_bypassed") or not raw_reasoning or is_robotic:
+            label = query_text or final_query
+            response_text = (
+                f"Here are {len(items)} pieces curated around '{label}' for you. "
+                "Tap any piece for details or refine by metal, stone, and occasion."
+            )
         else:
-            candidate_embs = self.image_embeddings[valid_candidates]
-            
-        exact_scores = np.dot(candidate_embs, final_emb)
-        top_indices = np.argsort(exact_scores)[::-1][:top_k]
-        
-        # PHASE 4: MULTI-FACTOR CONFIDENCE RERANKING & ATTRIBUTE SYNTHESIS
-        print("\n--- 📊 [PHASE 4: MULTI-FACTOR CONFIDENCE RERANKING] ---")
-        processed_results = []
-        gemini_conf = analysis.get('confidence', 0.85)
-        
-        for idx in top_indices:
-            orig_idx = valid_candidates[idx]
-            item_record = self.metadata_store[orig_idx]  # Single O(1) Lookup
-            image_path = item_record["id"]
-            attributes = item_record.get("attributes", {})
-            result_emb = self.image_embeddings[orig_idx]
-            
-            conf_metrics = self._calculate_confidence(final_emb, result_emb, attributes, final_query)
-            overall_conf = (0.8 * conf_metrics['overall']) + (0.2 * gemini_conf)
-            
-            path_parts = [p for p in image_path.replace('\\', '/').split('/') if p]
-            folder_type = path_parts[-2].capitalize() if len(path_parts) >= 2 else 'Jewellery'
-            
-            raw_primary = attributes.get('jewellery_type', {}).get('primary', '').capitalize()
-            jewellery_type = raw_primary if raw_primary and raw_primary.lower() in folder_type.lower() else folder_type
-
-            metal = attributes.get('metal_finish', {}).get('primary', 'Gold').replace('_', ' ').capitalize()
-            stone = attributes.get('stone_presence', {}).get('primary', 'Gemstone').replace('_', ' ').capitalize()
-            motif = attributes.get('design_motif', {}).get('primary', 'Design').replace('_', ' ').capitalize()
-            occasion = attributes.get('occasion', {}).get('primary', 'Occasion').replace('_', ' ').capitalize()
-            
-            name = f"{motif} {metal} {jewellery_type}"
-            description = f"A {motif.lower()} style {jewellery_type.lower()} made of {metal.lower()}, featuring {stone.lower()}. Perfect for {occasion.lower()}."
-            
-            # Deterministic price based on image ID hash so price never fluctuates randomly
-            seed_val = int(hashlib.md5(image_path.encode()).hexdigest()[:8], 16)
-            price_val = 500 + (seed_val % 450) * 100
-            price = f"${price_val:,}"
-
-            processed_results.append({
-                "id": image_path,
-                "name": name,
-                "category": jewellery_type + "s",
-                "price": price,
-                "image": image_path,
-                "description": description,
-                "material": metal,
-                "gemstone": stone,
-                "confidence": overall_conf,
-                "metadata": attributes
-            })
-            
-        processed_results.sort(key=lambda x: x['confidence'], reverse=True)
-
-        for i, item in enumerate(processed_results[:5], 1):
-            print(f"  ├─ Rank #{i}: {item['name']} | Match: {(item['confidence']*100):.1f}% | Price: {item['price']} | File: {item['id']}")
-
-        # PHASE 5: RESPONSE ASSEMBLY & DELIVERY
-        print("\n--- 🚀 [PHASE 5: FINAL RESPONSE ASSEMBLY & DELIVERY] ---")
-        greetings = {"hi", "hello", "hey", "greetings", "good morning", "good evening", "who are you", "what can you do"}
-        if query_text and query_text.lower() in greetings:
-            response_text = "Hello! Welcome to the Aurum Jewellery Recommender System. I am your AI assistant for discovering luxury rings, necklaces, earrings, bracelets, and fine jewellery. How can I help you find the perfect piece today?"
-        elif analysis.get("gemini_failed") or not analysis.get('reasoning') or "Fallback due" in analysis.get('reasoning', ''):
-            response_text = f"Curated the finest luxury recommendations for '{query_text}' from our Aurum catalog."
-        elif analysis.get('reasoning'):
-            response_text = analysis['reasoning']
-        else:
-            response_text = f"Found top matches for {final_query}."
-        
-        print(f"  ├─ Total Results Formatted : {len(processed_results)} items")
-        print(f"  └─ Final AI Response Text  : '{response_text}'")
-        print("="*80 + "\n")
+            response_text = raw_reasoning
 
         return {
             "text": response_text,
-            "items": processed_results,
-            "intent_info": analysis
+            "items": items,
+            "intent_info": analysis,
+            "applied_filters": {
+                **applied_filters,
+                "effective_category": effective_category,
+                **({"relaxed": ",".join(relaxed_filters)} if relaxed_filters else {}),
+            },
+            "total_candidates": total_candidates,
         }
 
-    def get_random_items(self, limit: int = 50, category: str = "All") -> Dict:
-        """Returns random catalog items for UI collection view using single O(1) lookup."""
-        if not self.metadata_store:
-            return {"items": []}
-            
-        valid_indices = []
-        if category and category != "All":
-            category_core = category.lower()
-            if category_core.endswith('s') and len(category_core) > 1: 
-                category_core = category_core[:-1]
-            for idx, item_record in enumerate(self.metadata_store):
-                 attributes = item_record.get('attributes', {})
-                 item_type = attributes.get('jewellery_type', {}).get('primary', '').lower()
-                 sec_types = [s.lower() for s in attributes.get('jewellery_type', {}).get('secondary', [])]
-                 img_id = item_record.get('id', '').lower()
-                 if category_core in item_type or any(category_core in s for s in sec_types) or category_core in img_id:
-                     valid_indices.append(idx)
-        else:
-            valid_indices = list(range(len(self.metadata_store)))
-        
-        if not valid_indices:
-             return {"items": []}
+    def get_random_items(
+        self,
+        limit: int = 50,
+        category: str = "All",
+        metal: str = "All",
+        stone: str = "All",
+        occasion: str = "All",
+    ) -> Dict[str, Any]:
+        """Returns random catalog items matching the requested filters."""
+        records, total_candidates = self.retriever.sample_records(
+            limit=limit,
+            category=category,
+            metal=metal,
+            stone=stone,
+            occasion=occasion,
+        )
+        items = [hydrate_item(record=rec, confidence=1.0, score_label="Featured") for rec in records]
+        return {"items": items, "total_candidates": total_candidates}
 
-        count = min(limit, len(valid_indices))
-        selected_indices = random.sample(valid_indices, count)
-        
-        items = []
-        for idx in selected_indices:
-            item_record = self.metadata_store[idx]
-            image_path = item_record["id"]
-            attributes = item_record.get("attributes", {})
-            
-            jewellery_type = attributes.get('jewellery_type', {}).get('primary', 'Jewellery').capitalize()
-            metal = attributes.get('metal_finish', {}).get('primary', 'Gold').replace('_', ' ').capitalize()
-            stone = attributes.get('stone_presence', {}).get('primary', 'Gemstone').replace('_', ' ').capitalize()
-            motif = attributes.get('design_motif', {}).get('primary', 'Design').replace('_', ' ').capitalize()
-            occasion = attributes.get('occasion', {}).get('primary', 'Occasion').replace('_', ' ').capitalize()
-            
-            name = f"{motif} {metal} {jewellery_type}"
-            description = f"A {motif.lower()} style {jewellery_type.lower()} made of {metal.lower()}, featuring {stone.lower()}. Perfect for {occasion.lower()}."
-            
-            # Deterministic price based on image ID hash
-            seed_val = int(hashlib.md5(image_path.encode()).hexdigest()[:8], 16)
-            price_val = 500 + (seed_val % 450) * 100
-            price = f"${price_val:,}"
 
-            items.append({
-                "id": image_path,
-                "name": name,
-                "category": jewellery_type + "s",
-                "price": price,
-                "image": image_path,
-                "description": description,
-                "material": metal,
-                "gemstone": stone,
-                "confidence": 1.0,
-                "metadata": attributes
-            })
-            
-        return {"items": items}
-
-# Instantiate Singleton SearchEngine
+# Singleton SearchEngine instance
 search_engine = SearchEngine()

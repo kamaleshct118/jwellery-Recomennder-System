@@ -5,167 +5,192 @@
 
 ---
 
-## 📋 System Requirements & Stack Overview
+## 📋 System Requirements & Stack
 
-- **Operating System**: Windows / Linux / macOS
-- **Language & Runtime**: Python 3.10+ & Node.js 18+ (bun / npm)
-- **Backend Framework**: FastAPI (Uvicorn web server)
-- **AI Models**: OpenAI CLIP (`openai/clip-vit-base-patch32`) & Step 3.7 Flash (NVIDIA API)
-- **Vector Search Engine**: FAISS (`IndexFlatIP`)
-- **Frontend Framework**: React 18, TypeScript, TailwindCSS, Vite
+- **OS**: Linux / macOS / Windows
+- **Runtimes**: Python 3.10+ and Node.js 18+
+- **Backend**: FastAPI, Uvicorn, PyTorch, HuggingFace Transformers (`openai/clip-vit-base-patch32`), `google-generativeai`, FAISS (`IndexFlatIP`), `cachetools`
+- **Frontend**: React 18, TypeScript, Tailwind CSS, Vite
 
 ---
 
-## 📂 Physical Directory Layout
+## 📂 Directory Layout
 
 ```
 jwellery-Recomennder-System/
+├── data/
+│   ├── tanishq-jewellery-dataset/
+│   │   └── Jewellery_Data/
+│   │       ├── necklace/              # 301 images
+│   │       └── ring/                  # 189 images (490 total)
+│   └── faiss_index/
+│       ├── jewellery_faiss.index      # L2-normalized FAISS IndexFlatIP
+│       ├── image_embeddings.npy       # Dense [N, 512] float32 array
+│       ├── metadata.json              # Unified metadata aligned with FAISS rows
+│       └── README.md
 │
-├── data/                              <-- External Data Directory
-│   ├── tanishq-jewellery-dataset/     <-- Product catalog images
-│   └── faiss_index/                   <-- Unified vector index & metadata artifacts
-│       ├── jewellery_faiss.index      <-- FAISS Inner Product search index
-│       ├── image_embeddings.npy       <-- Dense 512-dim PyTorch NumPy matrix
-│       └── metadata.json              <-- Unified array (Vector Index -> Image Path & Attributes)
+├── backend/
+│   ├── config.py                      # Paths, limits, CORS, CLIP & Gemini config
+│   ├── gateway.py                     # Google Gemini intent gateway & TTL/LRU cache
+│   ├── encoder.py                     # CLIP text/image encoder with letterboxing
+│   ├── retriever.py                   # Pre-filtered FAISS retriever & facet counts
+│   ├── reranker.py                    # Honest scorer & deterministic item hydrator
+│   ├── search_engine.py               # Orchestrator composing the pipeline
+│   ├── schemas.py                     # Pydantic API schemas
+│   ├── routes.py                      # /api/search, /api/search/upload, /api/collection, /api/filters
+│   ├── main.py                        # FastAPI entrypoint, CORS, /images, /health
+│   ├── requirements.txt
+│   ├── prompts/
+│   │   └── gemini_gateway_prompt.txt
+│   ├── pipeline_build/
+│   │   ├── prompt_map.py              # CLIP zero-shot prompt templates
+│   │   ├── build_faiss_index.py       # Single-pass CLIP embedding + metadata builder
+│   │   ├── generate_clip_metadata.py  # Standalone metadata generator
+│   │   └── run_all_builds.py          # Unified build entrypoint
+│   └── tests/
+│       └── test_backend_core.py       # Core unit tests
 │
-├── backend/                           <-- FastAPI Backend Server
-│   ├── config.py                      <-- Settings & path resolution pointing to ../data/
-│   ├── schemas.py                     <-- Pydantic API schemas
-│   ├── search_engine.py               <-- Multimodal search & retrieval engine
-│   ├── routes.py                      <-- REST API endpoints (/api/search, /api/collection)
-│   ├── main.py                        <-- Server startup & lifespan manager
-│   └── pipeline_build/                <-- Offline indexing & metadata tools
-│       ├── build_faiss_index.py       <-- Single-pass CLIP vector & metadata builder
-│       └── run_all_builds.py          <-- Master offline build orchestrator
-│
-├── frontend/                          <-- React + Vite Client
+├── frontend/
 │   ├── src/
-│   │   ├── services/api.ts            <-- API client configured for localhost:8000
+│   │   ├── services/api.ts            # Typed client configured via VITE_API_BASE_URL
 │   │   └── App.tsx
 │   └── package.json
 │
-├── .env                               <-- Centralized environment variables
-└── DEVELOPER_SETUP_GUIDE.md           <-- Local setup guide (This file)
+├── .env.example                       # Copy to .env and fill in credentials
+└── DEVELOPER_SETUP_GUIDE.md
 ```
 
 ---
 
-## 🛠️ Step-by-Step Local Setup Instructions
+## 🛠️ Step-by-Step Local Setup
 
-### Step 1: Environment Variables Configuration
-Create a `.env` file in the project root directory:
+### Step 1: Configure Environment Variables
+
+Copy `.env.example` to `.env` in the repository root and set your values:
+
+```bash
+cp .env.example .env
+```
 
 ```env
-NVIDIA_API_KEY="YOUR_NVIDIA_API_KEY_HERE"
+GEMINI_API_KEY="your_gemini_api_key_here"
+GEMINI_MODEL="gemini-2.5-flash"
+FRONTEND_ORIGINS="http://localhost:5173,http://localhost:8080,http://127.0.0.1:5173,http://127.0.0.1:8080"
+VITE_API_BASE_URL="http://localhost:8000"
 ```
 
----
-
-### Step 2: Backend Setup & Python Dependencies
-
-1. Navigate to the backend directory:
-   ```bash
-   cd backend
-   ```
-
-2. Create and activate a Python Virtual Environment:
-   ```bash
-   python -m venv venv
-   # On Windows PowerShell:
-   .\venv\Scripts\Activate.ps1
-   # On Linux/macOS:
-   source venv/bin/activate
-   ```
-
-3. Install required Python packages:
-   ```bash
-   # For CPU-only systems (Linux / Windows / macOS):
-   pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
-
-   # Or for NVIDIA CUDA GPU systems:
-   pip install torch torchvision
-
-   # Then install remaining backend requirements:
-   pip install -r requirements.txt
-   ```
+> **Note**: `backend/config.py` accepts either `GOOGLE_API_KEY` or `GEMINI_API_KEY`. If neither is set, the backend still starts in local CLIP-only mode (`gemini_ready: false`).
 
 ---
 
-### Step 3: Run Unified 1-Pass Offline Build Pipeline
-
-Before running the FastAPI backend for the first time, generate the vector index and unified metadata artifact in a single pass over your dataset:
+### Step 2: Backend Virtual Environment & Dependencies
 
 ```bash
-# Run the single-pass unified builder
-python pipeline_build/build_faiss_index.py
-```
-*Or via the master orchestrator:*
-```bash
-python pipeline_build/run_all_builds.py
-```
+cd backend
+python -m venv venv
 
-> **Note**: This will extract 512-dim visual vectors AND zero-shot taxonomy attributes in 1 pass, writing `jewellery_faiss.index`, `image_embeddings.npy`, and `metadata.json` directly into `data/faiss_index/`.
+# Linux / macOS:
+source venv/bin/activate
+# Windows PowerShell:
+.\venv\Scripts\Activate.ps1
+
+# Install PyTorch (CPU-only example):
+pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+# Or for CUDA GPU:
+# pip install torch torchvision
+
+# Install remaining backend dependencies:
+pip install -r requirements.txt
+```
 
 ---
 
-### Step 4: Start the FastAPI Backend Server
+### Step 3: Build FAISS Index & Metadata (Single-Pass)
 
-Run the backend server using Uvicorn:
+Run the offline builder from either the project root or `backend/`:
+
+```bash
+# From project root:
+python backend/pipeline_build/build_faiss_index.py
+
+# Or via orchestrator:
+python backend/pipeline_build/run_all_builds.py
+```
+
+This scans the **490 images** under `data/tanishq-jewellery-dataset/Jewellery_Data/` (`necklace`: 301, `ring`: 189), pads each image to a square white canvas, extracts L2-normalized 512-dim CLIP embeddings, computes zero-shot taxonomy attributes using ground-truth folder labels for `jewellery_type`, and writes `jewellery_faiss.index`, `image_embeddings.npy`, and pruned POSIX-path `metadata.json` into `data/faiss_index/`.
+
+---
+
+### Step 4: Start the FastAPI Backend
 
 ```bash
 cd backend
 python main.py
 ```
-*Or using uvicorn directly:*
+
+Or with Uvicorn directly:
+
 ```bash
 uvicorn main:app --reload --host 0.0.0.0 --port 8000
 ```
 
 - **API Base URL**: `http://localhost:8000`
-- **Swagger Documentation**: `http://localhost:8000/docs`
-- **Static Image Mount**: `http://localhost:8000/images/`
+- **Swagger UI**: `http://localhost:8000/docs`
+- **Health Check**: `http://localhost:8000/health`
+- **Static Images**: `http://localhost:8000/images/`
 
 ---
 
-### Step 5: Frontend Setup & Running Client UI
+### Step 5: Start the Frontend
 
-1. Open a new terminal and navigate to the frontend directory:
-   ```bash
-   cd frontend
-   ```
+```bash
+cd frontend
+npm install
+npm run dev
+```
 
-2. Install Node.js dependencies:
-   ```bash
-   npm install
-   # or with bun
-   bun install
-   ```
-
-3. Start the Vite development server:
-   ```bash
-   npm run dev
-   # or with bun
-   bun run dev
-   ```
-
-4. Open `http://localhost:5173` in your browser to interact with the visual recommender interface!
+Open `http://localhost:5173` (or the Vite URL printed in your terminal).
 
 ---
 
-## 📡 Essential API Contracts
+## ✅ Running Checks & Tests
 
-### 1. Multimodal Search Endpoint
-- **URL**: `POST /api/search`
-- **Payload**:
-  ```json
-  {
-    "query": "Floral gold ring for wedding",
-    "image_data": "data:image/jpeg;base64,...",
-    "limit": 10,
-    "category": "Rings"
-  }
-  ```
+```bash
+# Backend syntax & unit tests (from project root)
+python3 -m py_compile $(find backend -name '*.py' | sort)
+python3 -m unittest discover -s backend/tests -v
 
-### 2. Collection Random Sample Endpoint
-- **URL**: `GET /api/collection`
-- **Response**: Returns sample product cards for UI grid display.
+# Frontend type-check & production build
+cd frontend
+npx tsc --noEmit
+npm run build
+```
+
+---
+
+## 📡 API Quick Reference
+
+### `POST /api/search` (JSON)
+```json
+{
+  "query": "floral gold ring for wedding",
+  "image_data": "data:image/jpeg;base64,...",
+  "limit": 10,
+  "category": "All",
+  "metal": "All",
+  "stone": "All",
+  "occasion": "All"
+}
+```
+
+### `POST /api/search/upload` (`multipart/form-data`)
+Form fields: `query` (optional), `file` (optional image, max 5 MB / 4096×4096), `limit` (default `10`, range `1..50`), `category`, `metal`, `stone`, `occasion`.
+
+### `GET /api/collection`
+Query params: `limit` (default `50`, range `1..200`), `category`, `metal`, `stone`, `occasion`.
+
+### `GET /api/filters`
+Returns real catalog counts for `categories`, `metals`, `stones`, `occasions`, and `total_items`.
+
+### `GET /health`
+Returns `{ status, ready, encoder_ready, index_ready, gemini_ready, total_items }`.
