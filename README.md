@@ -25,29 +25,36 @@
 
 ---
 
-## 2. End-to-End Request Pipeline
+## 2. End-to-End Architecture Flow Diagram
 
-```text
-Client (React + Vite + TypeScript)
-  │  POST /api/search (JSON)  OR  POST /api/search/upload (multipart/form-data)
-  ▼
-FastAPI Middlewares (backend/main.py)
-  ├─ GZipMiddleware (responses >= 1 KB)
-  ├─ CORSMiddleware (explicit FRONTEND_ORIGINS)
-  └─ Security & Observability (Content-Length 413 guard, X-Request-ID, X-Process-Time-Ms, nosniff, DENY)
-  ▼
-Route Layer (backend/routes.py — sync def threadpool)
-  ├─ Validates query (<= 500 chars), limit (1..30), image (<= 5 MB, <= 4096×4096 px)
-  ├─ Preserves HTTPException(400 / 503) before generic Exception
-  ▼
-SearchEngine Orchestrator (backend/search_engine.py)
-  ├─ Readiness & embedding dimension guard (503 if mismatch)
-  ├─ Fast-path 1: Greetings ("hi", "hello", "what can u do", ...) -> curated showcase
-  ├─ Fast-path 2: Single category word ("ring", "necklace", ...) -> skip Gemini
-  ├─ Gateway (backend/gateway.py): Gemini intent + image_kind + SHA-256 TTL cache + guardrails
-  ├─ Encoder (backend/encoder.py): Marqo/marqo-fashionSigLIP (768-D, white-canvas letterboxing)
-  ├─ Retriever (backend/retriever.py): Pre-filter (category/metal/stone/occasion) + graceful relaxation
-  └─ Reranker (backend/reranker.py): Honest score + soft boosts + synonym groups + MMR diversity
+```mermaid
+flowchart TD
+    User["Shopper (Browser)"] -->|"HTTPS"| Vercel["Frontend: Vercel (React 18 + Vite + Tailwind)"]
+    GHA["GitHub Actions Cron (every 12h)"] -->|"GET /health"| HF["Backend: Hugging Face Spaces (Docker, Port 7860)"]
+    Vercel -->|"POST /api/search or /api/search/upload"| HF
+
+    subgraph Pipeline["FastAPI Backend Pipeline"]
+        MW["Middleware: GZip · CORS · Content-Length (10 MB) · Request-ID"] --> Route["routes.py (Sync Threadpool + Input Validation)"]
+        Route --> Orch["search_engine.py (Readiness & Dim Guard)"]
+        Orch --> Fast{"Fast-Path?"}
+        Fast -->|"Greeting"| Showcase["Curated Showcase"]
+        Fast -->|"Single Category"| Enc["encoder.py: Marqo/marqo-fashionSigLIP (768-D)"]
+        Fast -->|"Free Text / Image / Sketch"| GW["gateway.py: Gemini Flash-Lite + SHA-256 TTL Cache"]
+        GW -->|"Allow-list & Sanitize"| Kind{"image_kind"}
+        Kind -->|"text_only"| TextOnly["encode_text only (1.0 / 0.0)"]
+        Kind -->|"sketch"| Sketch["0.95 text + 0.05 image"]
+        Kind -->|"photo"| Photo["0.25/0.75 photo-only or 0.55/0.45 hybrid"]
+        TextOnly --> Enc
+        Sketch --> Enc
+        Photo --> Enc
+        Enc --> Ret["retriever.py: FAISS IndexFlatIP (486 items) + Pre-Filter"]
+        Ret -->|"0 matches?"| Relax["Graceful Relaxation (occasion -> stone -> metal)"]
+        Relax --> Rerank["reranker.py: Honest Score + Soft Boosts + MMR Diversity"]
+        Ret --> Rerank
+    end
+
+    Rerank -->|"JSON + /images static"| Vercel
+    Showcase --> Vercel
 ```
 
 ---
