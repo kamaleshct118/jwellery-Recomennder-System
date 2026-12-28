@@ -39,20 +39,19 @@ const JewelleryMarquee = () => {
   };
 
   return (
-    <section className="py-20 sm:py-24 overflow-hidden relative bg-[#DED7C7]">
-      {/* Subtle ambient glow woven into cream canvas */}
-      <div className="max-w-7xl mx-auto px-5 sm:px-6 mb-12">
+    <section className="py-16 sm:py-20 overflow-hidden relative bg-[#CBC9BC]">
+      <div className="max-w-7xl mx-auto px-5 sm:px-8 lg:px-12 mb-10">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-5">
           <motion.div
-            initial={{ opacity: 0, y: 16 }}
+            initial={{ opacity: 0, y: 14 }}
             whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true }}
-            transition={{ duration: 0.65, ease: [0.16, 1, 0.3, 1] }}
+            viewport={{ once: true, amount: 0.2 }}
+            transition={{ duration: 0.55, ease: [0.23, 1, 0.32, 1] }}
           >
-            <p className="text-[11px] tracking-[0.3em] uppercase text-[#7A5312] mb-2 font-body font-medium">
-              {isLiveCatalog ? "From Our Indexed Catalog" : "Curated Showcase"}
+            <p className="text-[11px] tracking-[0.3em] uppercase text-[#9B6200] mb-2 font-body font-semibold">
+              {isLiveCatalog ? "Indexed Catalog" : "Curated Showcase"}
             </p>
-            <h2 className="font-display text-3xl sm:text-4xl md:text-5xl font-light text-[#153D39] leading-tight">
+            <h2 className="font-display text-3xl sm:text-4xl md:text-5xl font-normal text-[#0C261B] leading-tight">
               Pieces of{" "}
               <span className="gold-text italic font-medium">Distinction</span>
             </h2>
@@ -61,34 +60,34 @@ const JewelleryMarquee = () => {
           <button
             type="button"
             onClick={() => navigate("/collection")}
-            className="inline-flex items-center gap-1.5 self-start sm:self-auto px-4 py-2 rounded-full border border-[#D6C7AC] bg-[#FFFDF9]/80 hover:bg-[#153D39] hover:border-[#C99D3E] text-xs font-body uppercase tracking-[0.18em] text-[#153D39] hover:text-[#FAF5EC] transition-all group"
+            className="inline-flex items-center justify-center gap-1.5 self-start sm:self-auto px-5 py-2.5 min-h-[42px] rounded-full border border-[#A6A493] bg-[#D5D3C7] hover:bg-[#0C261B] hover:border-[#C99D3E] text-xs font-body font-medium uppercase tracking-[0.16em] text-[#0C261B] hover:text-[#FAF5EC] transition-[background-color,border-color,color,transform] duration-200 ease-out active:scale-[0.97] group"
           >
             View Full Catalog
-            <ArrowUpRight className="w-3.5 h-3.5 text-[#7A5312] group-hover:text-[#E5C169] transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+            <ArrowUpRight className="w-3.5 h-3.5 text-[#9B6200] group-hover:text-[#E5C169] transition-transform duration-200 ease-out group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
           </button>
         </div>
 
         <div className="gold-rule" />
       </div>
 
-      {/* Subtle Edge Fade Masks (only kiss viewport edges, never cover cards/prices) */}
+      {/* Subtle Edge Fade Masks matching Oatmeal Sage */}
       <div className="relative">
-        <div className="absolute left-0 top-0 bottom-0 w-5 sm:w-10 bg-gradient-to-r from-[#DED7C7] to-transparent z-10 pointer-events-none" />
-        <div className="absolute right-0 top-0 bottom-0 w-5 sm:w-10 bg-gradient-to-l from-[#DED7C7] to-transparent z-10 pointer-events-none" />
+        <div className="absolute left-0 top-0 bottom-0 w-5 sm:w-12 bg-gradient-to-r from-[#CBC9BC] to-transparent z-10 pointer-events-none" />
+        <div className="absolute right-0 top-0 bottom-0 w-5 sm:w-12 bg-gradient-to-l from-[#CBC9BC] to-transparent z-10 pointer-events-none" />
 
-        <div className="marquee-track py-3">
+        <div className="marquee-track py-3 hover:[animation-play-state:paused] focus-within:[animation-play-state:paused] motion-reduce:animate-none motion-reduce:overflow-x-auto">
           {items.map((item, i) => (
             <button
               key={`${item.id}-${i}`}
               type="button"
               onClick={() => handleExplore(item)}
-              className="flex-shrink-0 w-64 sm:w-72 mx-3 text-left group focus:outline-none"
+              className="flex-shrink-0 w-44 sm:w-52 mx-2 sm:mx-2.5 text-left group rounded-2xl transition-transform duration-150 ease-out active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#9B6200] focus-visible:ring-offset-2 focus-visible:ring-offset-[#CBC9BC]"
             >
               <div className="glass-card rounded-2xl overflow-hidden">
-                {/* Media frame with subtle antique-gold inset rule */}
+                {/* Compact square frame sized near native 262x262 resolution */}
                 <div
-                  className={`relative aspect-[4/5] overflow-hidden ${
-                    isLiveCatalog ? "jewel-pedestal p-4" : "bg-[#153D39]"
+                  className={`relative aspect-square overflow-hidden ${
+                    isLiveCatalog ? "jewel-pedestal p-3" : "bg-[#0C261B]"
                   }`}
                 >
                   <img
@@ -102,34 +101,30 @@ const JewelleryMarquee = () => {
                         target.src = "/placeholder.svg";
                       }
                     }}
-                    className={`w-full h-full transition-transform duration-700 ease-out group-hover:scale-105 ${
-                      isLiveCatalog
-                        ? "object-contain jewel-photo"
-                        : "object-cover"
+                    className={`w-full h-full transition-transform duration-500 ease-out group-hover:scale-105 ${
+                      isLiveCatalog ? "object-contain jewel-photo" : "object-cover"
                     }`}
                   />
 
                   {!isLiveCatalog && (
-                    <div className="absolute inset-0 bg-gradient-to-t from-[#0F2D2A]/55 via-transparent to-transparent" />
+                    <div className="absolute inset-0 bg-gradient-to-t from-[#081A12]/55 via-transparent to-transparent" />
                   )}
 
-                  {/* Emerald-Gold Hover Badge */}
-                  <div className="absolute top-3 right-3 w-8 h-8 rounded-full bg-[#153D39]/90 border border-[#E5C169]/60 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-300 shadow-md">
+                  {/* Malachite-Gold Hover Badge */}
+                  <div className="absolute top-2.5 right-2.5 w-7 h-7 rounded-full bg-[#0C261B]/90 border border-[#E5C169]/60 flex items-center justify-center opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-200 shadow-md">
                     <ArrowUpRight className="w-3.5 h-3.5 text-[#E5C169]" />
                   </div>
                 </div>
 
-                {/* Pearl-Cream Caption Footer */}
-                <div className="px-4 py-3.5 border-t border-[#D6C7AC]/75 bg-[#FFFDF9]/95 flex items-center justify-between gap-3">
-                  <div className="min-w-0">
-                    <p className="text-[10px] uppercase tracking-[0.22em] text-[#7A5312] font-body font-medium">
-                      {formatCategoryLabel(item.category)}
-                    </p>
-                    <p className="text-[#153D39] font-display text-lg font-medium leading-snug truncate mt-0.5">
-                      {item.name}
-                    </p>
-                  </div>
-                  <span className="text-xs font-body font-semibold text-[#7A5312] shrink-0">
+                {/* Soft Sage Caption Footer */}
+                <div className="px-3 py-2.5 border-t border-[#A6A493]/75 bg-[#D5D3C7] flex flex-col gap-0.5">
+                  <p className="text-[9px] uppercase tracking-[0.2em] text-[#9B6200] font-body font-semibold">
+                    {formatCategoryLabel(item.category)}
+                  </p>
+                  <p className="text-[#0C261B] font-display text-base font-medium leading-snug truncate">
+                    {item.name}
+                  </p>
+                  <span className="text-xs font-body font-semibold text-[#9B6200] mt-0.5">
                     {item.price}
                   </span>
                 </div>

@@ -1,5 +1,5 @@
 import { motion } from "framer-motion";
-import { Sparkles, AlertCircle } from "lucide-react";
+import { Gem, AlertCircle } from "lucide-react";
 import RecommendationCards from "./RecommendationCards";
 import { JewelleryItem } from "@/data/mockJewellery";
 
@@ -30,35 +30,35 @@ const ChatMessage = ({
   return (
     <motion.div
       className={`flex ${isUser ? "justify-end" : "justify-start"}`}
-      initial={{ opacity: 0, y: 12, scale: 0.98 }}
+      initial={{ opacity: 0, y: 10, scale: 0.98 }}
       animate={{ opacity: 1, y: 0, scale: 1 }}
       transition={{
-        delay: Math.min(index * 0.04, 0.18),
-        duration: 0.36,
-        ease: [0.16, 1, 0.3, 1],
+        delay: Math.min(index * 0.03, 0.15),
+        duration: 0.24,
+        ease: [0.23, 1, 0.32, 1],
       }}
     >
-      <div className={compact ? "max-w-[92%] w-fit" : "max-w-[85%] md:max-w-[74%]"}>
+      <div className={compact ? "max-w-[94%] sm:max-w-[92%] w-fit" : "max-w-[92%] sm:max-w-[85%] md:max-w-[74%]"}>
         {!isUser && (
           <div className="flex items-center gap-2 mb-1.5">
-            <div className="relative w-6 h-6 rounded-full overflow-hidden bg-gradient-to-br from-[#153D39] via-[#1c4d48] to-[#133633] border border-[#C99D3E]/55 flex items-center justify-center shadow-[0_4px_12px_rgba(21,61,57,0.22)]">
+            <div className="relative w-6 h-6 rounded-full overflow-hidden bg-gradient-to-br from-[#0C261B] via-[#103224] to-[#081A12] border border-[#C99D3E]/55 flex items-center justify-center shadow-[0_4px_12px_rgba(12,38,27,0.24)]">
               <motion.span
                 className="pointer-events-none absolute inset-0 bg-gradient-to-tr from-transparent via-[#E5C169]/30 to-transparent"
-                animate={{ x: ["-100%", "120%"] }}
+                animate={{ transform: ["translateX(-100%)", "translateX(120%)"] }}
                 transition={{
                   repeat: Infinity,
                   repeatDelay: 4.5,
-                  duration: 1.6,
+                  duration: 1.4,
                   ease: "easeInOut",
                 }}
               />
               {message.isError ? (
                 <AlertCircle className="w-3 h-3 text-red-200 relative z-10" />
               ) : (
-                <Sparkles className="w-3 h-3 text-[#E5C169] relative z-10" />
+                <Gem className="w-3 h-3 text-[#E5C169] relative z-10" />
               )}
             </div>
-            <span className="text-[11px] font-body font-semibold text-[#153D39] tracking-[0.18em] uppercase">
+            <span className="text-[11px] font-body font-semibold text-[#0C261B] tracking-[0.18em] uppercase">
               Aurum AI
             </span>
           </div>
@@ -69,10 +69,10 @@ const ChatMessage = ({
             relative rounded-2xl px-4 py-3 font-body text-sm leading-relaxed
             ${
               isUser
-                ? "bg-[#163F3B]/95 border border-[#C99D3E]/45 text-[#FAF5EC] backdrop-blur-xl shadow-[0_10px_28px_rgba(21,61,57,0.20),inset_0_1px_0_rgba(229,193,105,0.22)] rounded-br-md"
+                ? "bg-[#0C261B] border border-[#C99D3E]/50 text-[#FAF5EC] shadow-[0_10px_28px_rgba(12,38,27,0.24)] rounded-br-md"
                 : message.isError
-                  ? "bg-red-50/95 border border-red-300/90 border-l-[3px] border-l-red-600 text-red-900 backdrop-blur-xl shadow-sm rounded-bl-md"
-                  : "bg-[#EFE8D8] border border-[#D4C5AA] border-l-[3px] border-l-[#153D39] text-[#172625] shadow-[0_6px_18px_rgba(21,61,57,0.06)] rounded-bl-md"
+                  ? "bg-red-50/95 border border-red-300/90 border-l-[3px] border-l-red-600 text-red-900 shadow-sm rounded-bl-md"
+                  : "bg-[#D5D3C7] border border-[#A6A493] border-l-[3px] border-l-[#0C261B] text-[#111E18] shadow-[0_6px_18px_rgba(12,38,27,0.07)] rounded-bl-md"
             }
           `}
         >
@@ -86,8 +86,8 @@ const ChatMessage = ({
             </div>
           )}
           <p
-            className={`tracking-[0.01em] leading-relaxed ${
-              isUser ? "font-normal text-[#FAF5EC]" : "font-light"
+            className={`tracking-[0.01em] leading-relaxed font-normal ${
+              isUser ? "text-[#FAF5EC]" : "text-[#111E18]"
             }`}
           >
             {message.text}

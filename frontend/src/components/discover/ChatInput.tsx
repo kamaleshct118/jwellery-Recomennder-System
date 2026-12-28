@@ -106,9 +106,9 @@ const ChatInput = ({ onSend, disabled = false, compact = false }: ChatInputProps
   return (
     <motion.div
       className={containerClasses}
-      initial={compact ? { opacity: 0, y: 8 } : { opacity: 0, y: 18 }}
+      initial={compact ? { opacity: 0, y: 8 } : { opacity: 0, y: 14 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.42, ease: [0.16, 1, 0.3, 1] }}
+      transition={{ duration: 0.28, ease: [0.23, 1, 0.32, 1] }}
     >
       <AnimatePresence>
         {fileError && (
@@ -136,15 +136,15 @@ const ChatInput = ({ onSend, disabled = false, compact = false }: ChatInputProps
 
       <form onSubmit={handleSubmit} className="w-full">
         {/* Animated emerald-gold focus halo wrapper */}
-        <div className="relative rounded-2xl">
+        <div className="relative rounded-[26px]">
           <motion.div
             aria-hidden="true"
-            className="pointer-events-none absolute -inset-[2px] rounded-[18px] bg-gradient-to-r from-[#153D39]/55 via-[#C99D3E]/70 to-[#184440]/55 blur-[5px]"
+            className="pointer-events-none absolute -inset-[2px] rounded-[28px] bg-gradient-to-r from-[#0C261B]/55 via-[#9B6200]/70 to-[#103224]/55 blur-[5px]"
             animate={{
               opacity: isDragging ? 0.8 : isFocused ? 0.52 : 0,
               scale: isDragging ? 1.01 : 1,
             }}
-            transition={{ duration: 0.25, ease: "easeOut" }}
+            transition={{ duration: 0.2, ease: [0.23, 1, 0.32, 1] }}
           />
 
           <motion.div
@@ -152,17 +152,17 @@ const ChatInput = ({ onSend, disabled = false, compact = false }: ChatInputProps
             onDragLeave={handleDragLeave}
             onDrop={handleDrop}
             animate={{
-              scale: isDragging ? 1.012 : 1,
+              scale: isDragging ? 1.01 : 1,
             }}
-            transition={{ type: "spring", stiffness: 360, damping: 28 }}
+            transition={{ type: "spring", stiffness: 420, damping: 32 }}
             className={`
-              relative flex flex-col gap-2 p-2 rounded-2xl backdrop-blur-2xl border transition-colors duration-250
+              relative flex flex-col gap-2 p-2 rounded-[26px] backdrop-blur-2xl border transition-[background-color,border-color,box-shadow] duration-200
               ${
                 isDragging
-                  ? "bg-[#153D39]/[0.08] border-[#153D39] border-dashed ring-2 ring-[#C99D3E]/55 shadow-[0_16px_40px_rgba(21,61,57,0.18)]"
+                  ? "bg-[#0C261B]/[0.1] border-[#0C261B] border-dashed ring-2 ring-[#9B6200]/55 shadow-[0_16px_40px_rgba(12,38,27,0.2)]"
                   : isFocused
-                    ? "bg-[#fffdf9]/95 border-[#b38728] shadow-[0_16px_40px_rgba(21,61,57,0.12),inset_0_1px_0_rgba(255,255,255,1)]"
-                    : "bg-[#EFE8D8] border-[#C9B99B] shadow-[0_8px_24px_rgba(21,61,57,0.08)]"
+                    ? "bg-[#D5D3C7] border-[#9B6200] shadow-[0_16px_38px_rgba(12,38,27,0.14)]"
+                    : "bg-[#CBC9BC] border-[#A6A493] shadow-[0_8px_22px_rgba(12,38,27,0.09)]"
               }
             `}
           >
@@ -172,11 +172,11 @@ const ChatInput = ({ onSend, disabled = false, compact = false }: ChatInputProps
                   initial={{ opacity: 0, y: -4 }}
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: -4 }}
-                  transition={{ duration: 0.16 }}
-                  className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#153D39] text-[#FCF7EE] text-xs font-body"
+                  transition={{ duration: 0.16, ease: [0.23, 1, 0.32, 1] }}
+                  className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-[#0C261B] text-[#FCF7EE] text-xs font-body"
                 >
-                  <UploadCloud className="w-3.5 h-3.5 text-[#E5C169]" />
-                  <span>Release to match this reference image</span>
+                  <UploadCloud className="w-3.5 h-3.5 text-[#E5C169] shrink-0" />
+                  <span className="truncate">Release to match this reference image</span>
                 </motion.div>
               )}
             </AnimatePresence>
@@ -187,11 +187,11 @@ const ChatInput = ({ onSend, disabled = false, compact = false }: ChatInputProps
                   initial={{ opacity: 0, height: 0 }}
                   animate={{ opacity: 1, height: "auto" }}
                   exit={{ opacity: 0, height: 0 }}
-                  transition={{ duration: 0.2 }}
+                  transition={{ duration: 0.18, ease: [0.23, 1, 0.32, 1] }}
                   className="overflow-hidden"
                 >
-                  <div className="inline-flex items-center gap-2.5 pl-1.5 pr-2.5 py-1.5 ml-0.5 mt-0.5 max-w-full rounded-xl bg-[#FAF5EC] border border-[#d6c7ac] shadow-sm">
-                    <div className="relative w-11 h-11 rounded-lg overflow-hidden border border-[#C99D3E]/55 shadow-sm shrink-0 bg-white">
+                  <div className="inline-flex items-center gap-2.5 pl-1.5 pr-2 py-1.5 ml-1 mt-0.5 max-w-full rounded-2xl bg-[#D5D3C7] border border-[#A6A493] shadow-sm">
+                    <div className="relative w-11 h-11 rounded-xl overflow-hidden border border-[#C99D3E]/55 shadow-sm shrink-0 bg-[#FAF8F3]">
                       <img
                         src={previewUrl}
                         alt="Upload preview"
@@ -199,11 +199,11 @@ const ChatInput = ({ onSend, disabled = false, compact = false }: ChatInputProps
                       />
                     </div>
                     <div className="min-w-0 pr-1">
-                      <p className="text-[11px] font-medium text-[#153D39] font-body truncate max-w-[160px] sm:max-w-[220px]">
+                      <p className="text-[11px] font-medium text-[#0C261B] font-body truncate max-w-[140px] sm:max-w-[220px]">
                         {selectedImage?.name || "Reference image"}
                       </p>
-                      <p className="flex items-center gap-1 text-[10px] text-[#7A5312] font-body">
-                        <span className="w-1.5 h-1.5 rounded-full bg-[#153D39]" />
+                      <p className="flex items-center gap-1 text-[10px] text-[#9B6200] font-body font-medium">
+                        <span className="w-1.5 h-1.5 rounded-full bg-[#0C261B]" />
                         Ready to match
                       </p>
                     </div>
@@ -211,7 +211,7 @@ const ChatInput = ({ onSend, disabled = false, compact = false }: ChatInputProps
                       type="button"
                       onClick={handleRemoveImage}
                       aria-label="Remove image"
-                      className="w-5 h-5 rounded-full bg-[#153D39] text-[#E5C169] hover:bg-red-700 hover:text-white flex items-center justify-center transition-colors shrink-0"
+                      className="w-6 h-6 rounded-full bg-[#0C261B] text-[#E5C169] hover:bg-red-700 hover:text-white active:scale-[0.94] flex items-center justify-center transition-[background-color,color,transform] duration-150 shrink-0"
                     >
                       <X className="w-3 h-3" />
                     </button>
@@ -223,15 +223,16 @@ const ChatInput = ({ onSend, disabled = false, compact = false }: ChatInputProps
             <div className="flex items-center gap-2 w-full">
               <motion.button
                 type="button"
-                whileHover={{ scale: 1.05 }}
-                whileTap={{ scale: 0.94 }}
+                whileHover={!disabled ? { scale: 1.04 } : undefined}
+                whileTap={!disabled ? { scale: 0.94 } : undefined}
+                transition={{ duration: 0.14, ease: [0.23, 1, 0.32, 1] }}
                 onClick={() => fileInputRef.current?.click()}
                 disabled={disabled}
-                className="flex-shrink-0 w-10 h-10 rounded-xl bg-[#FAF5EC] hover:bg-[#153D39]/[0.08] hover:border-[#153D39]/45 border border-[#d6c7ac] flex items-center justify-center transition-colors duration-200 group disabled:opacity-40"
+                className="flex-shrink-0 w-11 h-11 sm:w-10 sm:h-10 rounded-full bg-[#C0BEB0] hover:bg-[#0C261B]/[0.1] hover:border-[#0C261B]/45 border border-[#A6A493] flex items-center justify-center transition-[background-color,border-color] duration-150 group disabled:opacity-40"
                 title="Upload image (JPEG, PNG, WebP · max 5 MB)"
                 aria-label="Upload reference image"
               >
-                <ImageIcon className="w-4 h-4 text-[#7A5312] group-hover:text-[#153D39] transition-colors" />
+                <ImageIcon className="w-4 h-4 text-[#9B6200] group-hover:text-[#0C261B] transition-colors duration-150" />
               </motion.button>
               <input
                 type="file"
@@ -254,22 +255,23 @@ const ChatInput = ({ onSend, disabled = false, compact = false }: ChatInputProps
                     : selectedImage
                       ? "Describe what to match..."
                       : compact
-                        ? "Ask Aurum AI or paste image..."
-                        : "Describe a piece, metal, occasion, or drop/paste an image..."
+                        ? "Ask or paste an image..."
+                        : "Describe a piece or drop/paste an image..."
                 }
                 disabled={disabled}
-                className="flex-1 min-w-0 bg-transparent text-[#172625] placeholder:text-[#6F6254]/65 outline-none text-sm font-body px-1 tracking-wide"
+                className="flex-1 min-w-0 bg-transparent text-[#0C261B] placeholder:text-[#424C46]/80 outline-none text-sm font-body px-1 tracking-wide"
               />
               <motion.button
                 type="submit"
                 disabled={!canSend}
-                whileHover={canSend ? { scale: 1.06 } : undefined}
+                whileHover={canSend ? { scale: 1.05 } : undefined}
                 whileTap={canSend ? { scale: 0.93 } : undefined}
+                transition={{ duration: 0.14, ease: [0.23, 1, 0.32, 1] }}
                 aria-label="Send search"
-                className={`flex-shrink-0 w-10 h-10 rounded-xl flex items-center justify-center transition-all duration-200 border ${
+                className={`flex-shrink-0 w-11 h-11 sm:w-10 sm:h-10 rounded-full flex items-center justify-center transition-[background-color,border-color,color,box-shadow] duration-150 border ${
                   canSend
-                    ? "bg-[#153D39] hover:bg-[#184440] border-[#C99D3E]/55 text-[#E5C169] shadow-[0_6px_16px_rgba(21,61,57,0.28),inset_0_1px_0_rgba(229,193,105,0.25)] cursor-pointer"
-                    : "bg-[#153D39]/25 border-[#d6c7ac] text-[#153D39]/45 cursor-not-allowed"
+                    ? "bg-[#0C261B] hover:bg-[#081A12] border-[#C99D3E]/55 text-[#E5C169] shadow-[0_6px_16px_rgba(12,38,27,0.28)] cursor-pointer"
+                    : "bg-[#0C261B]/20 border-[#A6A493] text-[#0C261B]/45 cursor-not-allowed"
                 }`}
               >
                 <Send className="w-4 h-4" />

@@ -59,7 +59,7 @@ const BackendStatusPill = ({ className = "" }: BackendStatusPillProps) => {
           className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-body font-medium tracking-wide border backdrop-blur-xl shadow-[0_6px_18px_rgba(21,61,57,0.08)] ${
             isOffline
               ? "bg-[#fcf3f2]/95 border-[#c9847c]/60 text-[#7a2320]"
-              : "bg-[#fbf5e6]/95 border-[#c99d3e]/55 text-[#6e4b12]"
+              : "bg-[#D5D3C7] border-[#9B6200]/55 text-[#7A4B00]"
           } ${className}`}
           title={
             isOffline
@@ -87,7 +87,7 @@ const BackendStatusPill = ({ className = "" }: BackendStatusPillProps) => {
           {isOffline ? (
             <WifiOff className="w-3 h-3 text-[#982a26] shrink-0" />
           ) : (
-            <AlertCircle className="w-3 h-3 text-[#7A5312] shrink-0" />
+            <AlertCircle className="w-3 h-3 text-[#9B6200] shrink-0" />
           )}
           <span>{label}</span>
         </motion.div>
