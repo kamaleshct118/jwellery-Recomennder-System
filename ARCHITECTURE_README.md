@@ -7,6 +7,39 @@
 
 ---
 
+## 0. High-Level End-to-End Pipeline Flow
+
+```mermaid
+flowchart LR
+    subgraph Build["Offline Build (build_faiss_index.py)"]
+        D["490 Raw Images"] --> S["SHA-256 Dedupe -> 486 Unique"]
+        S --> E["FashionSigLIP 768-D + Prompt Ensemble"]
+        E --> F["jewellery_faiss.index (IndexFlatIP)"]
+        E --> M["metadata.json (0.73 MB)"]
+    end
+
+    subgraph Runtime["FastAPI Runtime (main.py -> routes.py -> search_engine.py)"]
+        Req["Client Request (JSON / Multipart)"] --> MW["GZip · CORS · 10 MB Guard · Request-ID"]
+        MW --> Fast{"Fast-Path?"}
+        Fast -->|"Greeting"| Show["Curated Showcase"]
+        Fast -->|"Category Pill"| Enc["encoder.py (768-D L2-Normalized)"]
+        Fast -->|"Free Text / Image / Sketch"| GW["gateway.py (Gemini Flash-Lite + TTL Cache)"]
+        GW --> Fuse["image_kind Fusion (text_only / sketch / photo)"]
+        Fuse --> Enc
+        Enc --> Ret["retriever.py (Pre-Filter + Dot Product)"]
+        Ret -->|"0 hits"| Rel["Relax: occasion -> stone -> metal"]
+        Rel --> Rank["reranker.py (Honest Score + Boosts + MMR 0.80)"]
+        Ret --> Rank
+        Rank --> Out["SearchResponse JSON + /images"]
+        Show --> Out
+    end
+
+    F -.-> Ret
+    M -.-> Ret
+```
+
+---
+
 ## 1. Modular Backend Architecture
 
 The backend is organized into focused single-responsibility modules orchestrated by `search_engine.py`:

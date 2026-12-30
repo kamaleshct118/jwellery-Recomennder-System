@@ -7,28 +7,26 @@
 
 ## Overview: Pre-Filtered Two-Stage Retrieval
 
-```text
-[ User Input: Text / Photo / Sketch / Screenshot ]
-                       │
-                       ▼
-[ Step 1: Intent Normalization & image_kind Classification ]
-  (Google Gemini flash-lite-latest — backend/gateway.py)
-                       │
-                       ▼
-[ Step 2: Shared Cross-Modal Embedding & Fusion ]
-  (Marqo/marqo-fashionSigLIP 768-D — backend/encoder.py + search_engine.py)
-                       │
-                       ▼
-[ Step 3: Unit-Length Normalization ]
-  (Rescales fused 768-D vector to length 1.0)
-                       │
-                       ▼
-[ Step 4: Pre-Filtered Vector Retrieval + Graceful Relaxation ]
-  (Filters attributes BEFORE exact FAISS dot-product scoring — backend/retriever.py)
-                       │
-                       ▼
-[ Step 5: Honest Re-Ranking, Soft Boosts & MMR Diversity ]
-  (Uninflated similarity + metadata overlap + synonym boosts + MMR λ=0.80 — backend/reranker.py)
+```mermaid
+flowchart TD
+    In["Input: Text · Retail Photo · Sketch · Screenshot"] --> Gate{"Greeting or bare category?"}
+    Gate -->|"Greeting"| Show["Curated Showcase"]
+    Gate -->|"Category"| V["Step 2: Marqo-FashionSigLIP Shared 768-D Space"]
+    Gate -->|"Complex"| GW["Step 1: Gemini Flash-Lite Gateway (SHA-256 TTL Cache)"]
+    GW --> Kind{"image_kind"}
+    Kind -->|"text_only"| W1["1.00 text + 0.00 image (skips vision encoder)"]
+    Kind -->|"sketch"| W2["0.95 text + 0.05 image (suppresses paper noise)"]
+    Kind -->|"photo"| W3["0.25/0.75 photo-only · 0.55/0.45 hybrid"]
+    W1 --> V
+    W2 --> V
+    W3 --> V
+    V --> Norm["Step 3: L2 Unit Normalization (length = 1.0)"]
+    Norm --> Pre["Step 4: Pre-Filter (category, metal, stone, occasion)"]
+    Pre --> FAISS["Exact Dot Product (FAISS IndexFlatIP, 0.05 ms p50)"]
+    FAISS -->|"0 matches"| Relax["Relax: occasion -> stone -> metal"]
+    Relax --> Rank["Step 5: Honest Score + Soft Synonym Boosts + MMR (lambda = 0.80)"]
+    FAISS --> Rank
+    Rank --> Out["Hydrated Top-K Jewellery Results"]
 ```
 
 ---

@@ -29,32 +29,50 @@
 
 ```mermaid
 flowchart TD
-    User["Shopper (Browser)"] -->|"HTTPS"| Vercel["Frontend: Vercel (React 18 + Vite + Tailwind)"]
-    GHA["GitHub Actions Cron (every 12h)"] -->|"GET /health"| HF["Backend: Hugging Face Spaces (Docker, Port 7860)"]
-    Vercel -->|"POST /api/search or /api/search/upload"| HF
+    subgraph Offline["Phase 1: Offline Catalog Build (One-Time)"]
+        Raw["490 Raw Images (necklace + ring)"] --> Dedupe["SHA-256 Dedupe (4 dupes skipped)"]
+        Dedupe --> Clean["486 Unique Photos (297 necklace · 189 ring)"]
+        Prompts["PROMPT_ENSEMBLE_MAP (3-4 prompts per label)"] --> SigBuild["Marqo-FashionSigLIP 768-D (build_faiss_index.py)"]
+        Clean --> SigBuild
+        SigBuild --> Idx["jewellery_faiss.index (IndexFlatIP, 1.42 MB)"]
+        SigBuild --> Meta["metadata.json (0.73 MB, POSIX paths)"]
+    end
 
-    subgraph Pipeline["FastAPI Backend Pipeline"]
-        MW["Middleware: GZip · CORS · Content-Length (10 MB) · Request-ID"] --> Route["routes.py (Sync Threadpool + Input Validation)"]
+    subgraph Online["Phase 2: Live Multimodal Search Pipeline"]
+        User["Shopper (Text / Photo / Sketch / Screenshot)"] -->|"HTTPS"| Vercel["Frontend: Vercel (React 18 + Vite)"]
+        Vercel -->|"POST /api/search or /api/search/upload"| MW["Middleware: GZip · CORS · 10 MB Guard · Request-ID"]
+        GHA["GitHub Actions Cron (every 12h)"] -->|"GET /health"| MW
+        MW --> Route["routes.py (Sync Threadpool + Upload Limits)"]
         Route --> Orch["search_engine.py (Readiness & Dim Guard)"]
         Orch --> Fast{"Fast-Path?"}
         Fast -->|"Greeting"| Showcase["Curated Showcase"]
-        Fast -->|"Single Category"| Enc["encoder.py: Marqo/marqo-fashionSigLIP (768-D)"]
+        Fast -->|"Single Category"| Enc["encoder.py: FashionSigLIP 768-D (white-canvas pad)"]
         Fast -->|"Free Text / Image / Sketch"| GW["gateway.py: Gemini Flash-Lite + SHA-256 TTL Cache"]
         GW -->|"Allow-list & Sanitize"| Kind{"image_kind"}
         Kind -->|"text_only"| TextOnly["encode_text only (1.0 / 0.0)"]
         Kind -->|"sketch"| Sketch["0.95 text + 0.05 image"]
-        Kind -->|"photo"| Photo["0.25/0.75 photo-only or 0.55/0.45 hybrid"]
+        Kind -->|"photo"| Photo["0.25/0.75 photo-only · 0.55/0.45 hybrid"]
         TextOnly --> Enc
         Sketch --> Enc
         Photo --> Enc
-        Enc --> Ret["retriever.py: FAISS IndexFlatIP (486 items) + Pre-Filter"]
+        Enc --> Ret["retriever.py: Pre-Filter + FAISS IndexFlatIP"]
         Ret -->|"0 matches?"| Relax["Graceful Relaxation (occasion -> stone -> metal)"]
-        Relax --> Rerank["reranker.py: Honest Score + Soft Boosts + MMR Diversity"]
+        Relax --> Rerank["reranker.py: Honest Score + Soft Boosts + MMR 0.80"]
         Ret --> Rerank
+        Rerank --> Resp["JSON + Static /images"]
+        Showcase --> Resp
+        Resp --> Vercel
     end
 
-    Rerank -->|"JSON + /images static"| Vercel
-    Showcase --> Vercel
+    Idx -.->|"Loaded at startup"| Ret
+    Meta -.->|"Loaded at startup"| Ret
+
+    subgraph Audit["Phase 3: Offline Evaluation & Audit Loop"]
+        Clean -.-> Eval["CLIP vs SigLIP (6 Degradations + Paired 95% CI)"]
+        Idx -.-> Eval
+        Meta -.-> Eval
+        Eval --> Docs["assets/benchmarks/ + MODEL_EVALUATION.md + Vercel /benchmarks"]
+    end
 ```
 
 ---

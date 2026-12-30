@@ -149,6 +149,19 @@ On the bright side, moving filters **before** vector ranking lifted narrow multi
 
 ## How I Built, Tested & Compared This *(The Human Walkthrough)*
 
+```mermaid
+flowchart LR
+    Raw["490 Raw Catalog Photos"] --> Dedupe["SHA-256 Dedupe -> 486 Unique"]
+    Dedupe --> Sub1["Subprocess A: CLIP ViT-B/32 (512-D, offline)"]
+    Dedupe --> Sub2["Subprocess B: FashionSigLIP (768-D, offline)"]
+    Sub1 --> S1["Section 1: Raw Vectors Only (6 Degradations · AUROC · Cost)"]
+    Sub2 --> S1
+    Sub2 --> Parity["Parity Check vs jewellery_faiss.index (cos = 1.000)"]
+    Meta["metadata.json + reranker.py + retriever.py"] --> S2["Section 2: Pipeline Audit (Scores · MMR · Filters · Over-Tagging)"]
+    S1 --> Pub["5 Vector SVGs + Proof Strip + Vercel /benchmarks"]
+    S2 --> Pub
+```
+
 If you're reading this wondering *"okay, how do I know these charts aren't rigged?"* — here's exactly how I thought through every decision:
 
 1. **Why I split Section 1 and Section 2:** Upgrading Aurum changed both the embedding model and the pipeline around it. Throwing them into one blended score makes it impossible to tell what actually helped. Keeping raw-vector comparison separate from reranker/filter behavior forces every claim to earn its keep.
