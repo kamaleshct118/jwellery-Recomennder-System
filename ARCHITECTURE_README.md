@@ -188,15 +188,15 @@ For each retrieved candidate, `calculate_honest_score()` computes a value in `[0
   "text": "Showing top matches for gold floral rings.",
   "items": [
     {
-      "id": "Jewellery_Data/ring/ring_001.jpg",
+      "id": "data/tanishq-jewellery-dataset/Jewellery_Data/ring/ring_1.jpg",
       "name": "Floral Yellow Gold Ring",
       "category": "Rings",
       "price": "$2,400",
-      "image": "Jewellery_Data/ring/ring_001.jpg",
-      "description": "A floral style ring made of yellow gold, featuring diamond. Perfect for wedding.",
+      "image": "data/tanishq-jewellery-dataset/Jewellery_Data/ring/ring_1.jpg",
+      "description": "A floral style ring made of yellow gold, featuring diamond. Perfect for bridal.",
       "material": "Yellow Gold",
       "gemstone": "Diamond",
-      "occasion": "Wedding",
+      "occasion": "Bridal",
       "confidence": 0.462,
       "score_label": "Strong Match",
       "metadata": { "...": "..." }

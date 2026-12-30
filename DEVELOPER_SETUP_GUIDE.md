@@ -25,8 +25,7 @@ jwellery-Recomennder-System/
 │   │       └── ring/                  # 189 unique indexed (486 unique total)
 │   └── faiss_index/
 │       ├── jewellery_faiss.index      # L2-normalized FAISS IndexFlatIP (768-D)
-│       ├── image_embeddings.npy       # Dense [N, 768] float32 array (optional at runtime for IndexFlatIP)
-│       └── metadata.json              # Compact POSIX-path metadata aligned 1:1 with FAISS rows
+│       └── metadata.json              # Compact POSIX-path metadata aligned 1:1 with FAISS rows (no .npy needed)
 │
 ├── backend/
 │   ├── config.py                      # Env-overridable paths, limits, CORS, model & Gemini config
