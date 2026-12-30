@@ -411,4 +411,24 @@
   .scrollbar-luxury::-webkit-scrollbar-thumb:hover {
     background: rgba(21, 61, 57, 0.45);
   }
+
+  /* Minimal GPU-only shimmer beam for TypingIndicator */
+  @keyframes aurum-beam-sweep {
+    0% {
+      transform: translateX(-110%);
+    }
+    100% {
+      transform: translateX(320%);
+    }
+  }
+
+  .aurum-beam-sweep {
+    animation: aurum-beam-sweep 2.1s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .aurum-beam-sweep {
+      animation: none;
+    }
+  }
 }

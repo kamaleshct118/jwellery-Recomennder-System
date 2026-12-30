@@ -43,7 +43,6 @@ jwellery-Recomennder-System/
 │   ├── pipeline_build/
 │   │   ├── prompt_map.py              # Multi-prompt ensemble templates
 │   │   ├── build_faiss_index.py       # Single-pass 768-D embedding + dedupe + metadata builder
-│   │   ├── generate_clip_metadata.py  # Deprecated wrapper delegating to build_faiss_index.py
 │   │   └── run_all_builds.py          # Unified build entrypoint
 │   └── tests/
 │       └── test_backend_core.py       # 22 unit tests
