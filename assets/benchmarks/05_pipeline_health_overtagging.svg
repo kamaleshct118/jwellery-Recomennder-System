@@ -1,0 +1,126 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 600" width="1120" height="600" role="img" aria-label="Pipeline Health and Metadata Over-Tagging Audit">
+  <title>Pipeline Health and Metadata Over-Tagging Audit</title>
+  <desc>Pre-filter fill rate vs post-filter, plus real metadata.json over-tagging diagnosis.</desc>
+  <style>
+    text { font-family: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif; }
+    .serif { font-family: 'Georgia', 'Playfair Display', serif; }
+    .mono { font-family: 'JetBrains Mono', 'SFMono-Regular', Consolas, monospace; }
+  </style>
+  <rect x="1" y="1" width="1118" height="598" rx="18" fill="#F7F5EF" stroke="#D6D2C4" stroke-width="1.5"/>
+  <rect x="1" y="1" width="1118" height="6" rx="3" fill="#0E6347"/>
+  <rect x="34" y="24" width="340" height="22" rx="11" fill="#FBF3E2" stroke="#DEC288" stroke-width="1"/>
+  <text x="44" y="39" font-size="10.5" font-weight="700" letter-spacing="0.8" fill="#9B6200">SECTION 2 · PIPELINE HEALTH &amp; HONEST SELF-AUDIT</text>
+  <rect x="939" y="22" width="147" height="26" rx="13" fill="#FAEEEB" stroke="#E0B2AB" stroke-width="1"/>
+  <text x="1012.6" y="39" text-anchor="middle" font-size="11" font-weight="700" fill="#A83E30">ⓘ Real bug caught</text>
+  <text x="34" y="75" class="serif" font-size="23" font-weight="700" fill="#0C261B">What broke in v1 filters — and what bug is still inside v2 metadata?</text>
+  <text x="34" y="96" font-size="12.5" fill="#4D5F57">Left: exact CatalogRetriever fill rate on 8 narrow queries  ·  Right: live audit of 486 metadata.json records</text>
+  <line x1="34" y1="110" x2="1086" y2="110" stroke="#D6D2C4" stroke-width="1"/>
+  <rect x="34.0" y="122" width="252.5" height="62" rx="10" fill="#FFFFFF" stroke="#D6D2C4" stroke-width="1"/>
+  <text x="48.0" y="140" font-size="9.5" font-weight="700" letter-spacing="0.6" fill="#9B6200">DEDUPLICATION</text>
+  <text x="48.0" y="161" font-size="16" font-weight="700" fill="#0C261B">490 → 486</text>
+  <text x="48.0" y="176" font-size="9.5" fill="#4D5F57">4 exact SHA-256 dupes removed</text>
+  <rect x="300.5" y="122" width="252.5" height="62" rx="10" fill="#FFFFFF" stroke="#D6D2C4" stroke-width="1"/>
+  <text x="314.5" y="140" font-size="9.5" font-weight="700" letter-spacing="0.6" fill="#9B6200">METADATA SIZE</text>
+  <text x="314.5" y="161" font-size="16" font-weight="700" fill="#0C261B">1.63 → 0.73 MB</text>
+  <text x="314.5" y="176" font-size="9.5" fill="#4D5F57">55% smaller (README v1 vs disk)</text>
+  <rect x="567.0" y="122" width="252.5" height="62" rx="10" fill="#FFFFFF" stroke="#D6D2C4" stroke-width="1"/>
+  <text x="581.0" y="140" font-size="9.5" font-weight="700" letter-spacing="0.6" fill="#9B6200">RAM SAVED</text>
+  <text x="581.0" y="161" font-size="16" font-weight="700" fill="#0C261B">−1.42 MB</text>
+  <text x="581.0" y="176" font-size="9.5" fill="#4D5F57">Skipped duplicate .npy load</text>
+  <rect x="833.5" y="122" width="252.5" height="62" rx="10" fill="#FFFFFF" stroke="#D6D2C4" stroke-width="1"/>
+  <text x="847.5" y="140" font-size="9.5" font-weight="700" letter-spacing="0.6" fill="#9B6200">UNIT TESTS</text>
+  <text x="847.5" y="161" font-size="16" font-weight="700" fill="#0C261B">0 → 22 / 22</text>
+  <text x="847.5" y="176" font-size="9.5" fill="#4D5F57">Ran 22 tests in 0.027s</text>
+  <rect x="34" y="198" width="530" height="314" rx="12" fill="#FFFFFF" stroke="#D6D2C4" stroke-width="1"/>
+  <text x="52" y="222" font-size="12.5" font-weight="700" fill="#0C261B">Narrow Filter Fill Rate (out of max available ≤10)</text>
+  <text x="52" y="238" font-size="10" fill="#4D5F57">v1 filters AFTER vector search (loses slots)  ·  v2 filters BEFORE</text>
+  <text x="50" y="264" font-size="9.9" font-weight="500" fill="#0C261B">Ring · Yellow Gold</text>
+  <rect x="212" y="254" width="280" height="6.5" rx="2" fill="#E6E2D6"/>
+  <rect x="212" y="254" width="252.0" height="6.5" rx="2" fill="#6E7F78"/>
+  <rect x="212" y="261.5" width="280.0" height="6.5" rx="2" fill="#0E6347"/>
+  <text x="500" y="265" font-size="9.3" font-weight="700" fill="#0E6347">9→10/10</text>
+  <text x="50" y="290" font-size="9.9" font-weight="500" fill="#0C261B">Ring · Diamond</text>
+  <rect x="212" y="280" width="280" height="6.5" rx="2" fill="#E6E2D6"/>
+  <rect x="212" y="280" width="280.0" height="6.5" rx="2" fill="#6E7F78"/>
+  <rect x="212" y="287.5" width="280.0" height="6.5" rx="2" fill="#0E6347"/>
+  <text x="500" y="291" font-size="9.3" font-weight="700" fill="#0E6347">10→10/10</text>
+  <text x="50" y="316" font-size="9.9" font-weight="500" fill="#0C261B">Ring · Plain Metal</text>
+  <rect x="212" y="306" width="280" height="6.5" rx="2" fill="#E6E2D6"/>
+  <rect x="212" y="306" width="280.0" height="6.5" rx="2" fill="#6E7F78"/>
+  <rect x="212" y="313.5" width="280.0" height="6.5" rx="2" fill="#0E6347"/>
+  <text x="500" y="317" font-size="9.3" font-weight="700" fill="#0E6347">10→10/10</text>
+  <text x="50" y="342" font-size="9.9" font-weight="500" fill="#0C261B">Ring · Two Tone · Diamond</text>
+  <rect x="212" y="332" width="280" height="6.5" rx="2" fill="#E6E2D6"/>
+  <rect x="212" y="332" width="84.0" height="6.5" rx="2" fill="#6E7F78"/>
+  <rect x="212" y="339.5" width="280.0" height="6.5" rx="2" fill="#0E6347"/>
+  <text x="500" y="343" font-size="9.3" font-weight="700" fill="#0E6347">3→10/10</text>
+  <text x="50" y="368" font-size="9.9" font-weight="500" fill="#0C261B">Necklace · Pearl</text>
+  <rect x="212" y="358" width="280" height="6.5" rx="2" fill="#E6E2D6"/>
+  <rect x="212" y="358" width="280.0" height="6.5" rx="2" fill="#6E7F78"/>
+  <rect x="212" y="365.5" width="280.0" height="6.5" rx="2" fill="#0E6347"/>
+  <text x="500" y="369" font-size="9.3" font-weight="700" fill="#0E6347">10→10/10</text>
+  <text x="50" y="394" font-size="9.9" font-weight="500" fill="#0C261B">Necklace · Bridal</text>
+  <rect x="212" y="384" width="280" height="6.5" rx="2" fill="#E6E2D6"/>
+  <rect x="212" y="384" width="56.0" height="6.5" rx="2" fill="#6E7F78"/>
+  <rect x="212" y="391.5" width="280.0" height="6.5" rx="2" fill="#0E6347"/>
+  <text x="500" y="395" font-size="9.3" font-weight="700" fill="#0E6347">2→10/10</text>
+  <text x="50" y="420" font-size="9.9" font-weight="500" fill="#0C261B">Necklace · White Gold</text>
+  <rect x="212" y="410" width="280" height="6.5" rx="2" fill="#E6E2D6"/>
+  <rect x="212" y="410" width="70.0" height="6.5" rx="2" fill="#6E7F78"/>
+  <rect x="212" y="417.5" width="280.0" height="6.5" rx="2" fill="#0E6347"/>
+  <text x="500" y="421" font-size="9.3" font-weight="700" fill="#0E6347">1→4/4</text>
+  <text x="50" y="446" font-size="9.9" font-weight="500" fill="#0C261B">Necklace · Trad. · Yellow</text>
+  <rect x="212" y="436" width="280" height="6.5" rx="2" fill="#E6E2D6"/>
+  <rect x="212" y="436" width="280.0" height="6.5" rx="2" fill="#6E7F78"/>
+  <rect x="212" y="443.5" width="280.0" height="6.5" rx="2" fill="#0E6347"/>
+  <text x="500" y="447" font-size="9.3" font-weight="700" fill="#0E6347">1→1/1</text>
+  <rect x="48.0" y="466.0" width="502.0" height="32.0" rx="9" fill="#EDF3F0" stroke="#BCD0C6" stroke-width="1"/>
+  <circle cx="64.0" cy="482.0" r="9" fill="#0E6347"/>
+  <text x="64.0" y="486.0" text-anchor="middle" font-size="11.5" font-weight="800" fill="#FFFFFF">i</text>
+  <text x="81.0" y="486.0" font-size="10.9" fill="#1B3B2E"><tspan font-weight="700">Avg fill:</tspan> v1 post-filter(10): 71%  ·  post-filter(30): 81%  ·  v2 pre-filter: 100%.</text>
+  <rect x="582" y="198" width="504" height="314" rx="12" fill="#FFFFFF" stroke="#E0B2AB" stroke-width="1.3"/>
+  <text x="600" y="222" font-size="12.5" font-weight="700" fill="#A83E30">Audit Finding: metadata.json Over-Tagging</text>
+  <text x="600" y="238" font-size="10" fill="#4D5F57">Mean 19.4 keywords/piece (min 9, max 26) — uncalibrated SigLIP sigmoid</text>
+  <text x="600" y="278" font-size="10.4" font-weight="600" fill="#0C261B">≥ 3 metals tagged on 1 item</text>
+  <rect x="778" y="267" width="215" height="16" rx="4" fill="#E6E2D6"/>
+  <rect x="778" y="267" width="212.8" height="16" rx="4" fill="#A83E30"/>
+  <text x="1001" y="279" font-size="10" font-weight="700" fill="#A83E30">99% (481/486)</text>
+  <text x="600" y="316" font-size="10.4" font-weight="600" fill="#0C261B">≥ 3 occasions tagged on 1 item</text>
+  <rect x="778" y="305" width="215" height="16" rx="4" fill="#E6E2D6"/>
+  <rect x="778" y="305" width="205.8" height="16" rx="4" fill="#A83E30"/>
+  <text x="1001" y="317" font-size="10" font-weight="700" fill="#A83E30">96% (465/486)</text>
+  <text x="600" y="354" font-size="10.4" font-weight="600" fill="#0C261B">≥ 3 stones tagged on 1 item</text>
+  <rect x="778" y="343" width="215" height="16" rx="4" fill="#E6E2D6"/>
+  <rect x="778" y="343" width="163.2" height="16" rx="4" fill="#A83E30"/>
+  <text x="1001" y="355" font-size="10" font-weight="700" fill="#A83E30">76% (369/486)</text>
+  <text x="600" y="392" font-size="10.4" font-weight="600" fill="#0C261B">&#x27;plain_metal&#x27; + a gemstone!</text>
+  <rect x="778" y="381" width="215" height="16" rx="4" fill="#E6E2D6"/>
+  <rect x="778" y="381" width="213.3" height="16" rx="4" fill="#A83E30"/>
+  <text x="1001" y="393" font-size="10" font-weight="700" fill="#A83E30">99% (482/486)</text>
+  <text x="600" y="413" font-size="9.3" font-weight="600" fill="#4D5F57">Keywords-per-image distribution (9 to 26 tags/item)</text>
+  <rect x="601.0" y="455.4" width="24.0" height="0.6" rx="1.5" fill="#9B6200" fill-opacity="0.82"/>
+  <rect x="627.0" y="455.4" width="24.0" height="0.6" rx="1.5" fill="#9B6200" fill-opacity="0.82"/>
+  <rect x="653.0" y="453.7" width="24.0" height="2.3" rx="1.5" fill="#9B6200" fill-opacity="0.82"/>
+  <rect x="679.0" y="451.9" width="24.0" height="4.1" rx="1.5" fill="#9B6200" fill-opacity="0.82"/>
+  <rect x="705.0" y="450.2" width="24.0" height="5.8" rx="1.5" fill="#9B6200" fill-opacity="0.82"/>
+  <rect x="731.0" y="449.6" width="24.0" height="6.4" rx="1.5" fill="#9B6200" fill-opacity="0.82"/>
+  <rect x="757.0" y="443.8" width="24.0" height="12.2" rx="1.5" fill="#9B6200" fill-opacity="0.82"/>
+  <rect x="783.0" y="436.3" width="24.0" height="19.7" rx="1.5" fill="#9B6200" fill-opacity="0.82"/>
+  <rect x="809.0" y="432.2" width="24.0" height="23.8" rx="1.5" fill="#9B6200" fill-opacity="0.82"/>
+  <rect x="835.0" y="424.7" width="24.0" height="31.3" rx="1.5" fill="#9B6200" fill-opacity="0.82"/>
+  <rect x="861.0" y="429.3" width="24.0" height="26.7" rx="1.5" fill="#9B6200" fill-opacity="0.82"/>
+  <rect x="887.0" y="426.4" width="24.0" height="29.6" rx="1.5" fill="#9B6200" fill-opacity="0.82"/>
+  <rect x="913.0" y="416.0" width="24.0" height="40.0" rx="1.5" fill="#9B6200" fill-opacity="0.82"/>
+  <rect x="939.0" y="427.6" width="24.0" height="28.4" rx="1.5" fill="#9B6200" fill-opacity="0.82"/>
+  <rect x="965.0" y="432.8" width="24.0" height="23.2" rx="1.5" fill="#9B6200" fill-opacity="0.82"/>
+  <rect x="991.0" y="440.3" width="24.0" height="15.7" rx="1.5" fill="#9B6200" fill-opacity="0.82"/>
+  <rect x="1017.0" y="445.6" width="24.0" height="10.4" rx="1.5" fill="#9B6200" fill-opacity="0.82"/>
+  <rect x="1043.0" y="454.8" width="24.0" height="1.2" rx="1.5" fill="#9B6200" fill-opacity="0.82"/>
+  <rect x="596.0" y="466.0" width="476.0" height="32.0" rx="9" fill="#FAEEEB" stroke="#E0B2AB" stroke-width="1"/>
+  <circle cx="612.0" cy="482.0" r="9" fill="#A83E30"/>
+  <text x="612.0" y="486.0" text-anchor="middle" font-size="11.5" font-weight="800" fill="#FFFFFF">i</text>
+  <text x="629.0" y="486.0" font-size="10.9" fill="#6E2319"><tspan font-weight="700">Fix next:</tspan> Use top-margin gating instead of flat 0.25 cutoff.</text>
+  <rect x="34" y="534" width="1052" height="38" rx="10" fill="#0C261B"/>
+  <text x="52" y="557" font-size="12" fill="#F4F1E8"><tspan font-weight="700" fill="#EAD085">TAKEAWAY  </tspan>Pre-filtering lifts narrow-query fill 71% → 100%. Audit caught 99% of items tagged both &#x27;plain_metal&#x27; and a stone — biggest v2.1 win.</text>
+  <text x="34" y="587" font-size="10.2" fill="#4D5F57">Root cause: KEYWORD_MIN_CONFIDENCE=0.25 in build_faiss_index.py applied to saturating SigLIP sigmoids. Re-indexing with margin gating fixes keyword inflation.</text>
+</svg>

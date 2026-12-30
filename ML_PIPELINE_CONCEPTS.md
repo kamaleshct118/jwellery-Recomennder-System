@@ -1,34 +1,34 @@
-# Technical Concept Guide: End-to-End Multimodal Search Pipeline
+# Technical Concept Guide: End-to-End Multimodal Search Pipeline (Aurum v2)
 
 > **Document**: `ML_PIPELINE_CONCEPTS.md`  
-> **Scope**: Conceptual step-by-step walkthrough of how Aurum retrieves and ranks jewellery (aligned with `backend/`).
+> **Scope**: Conceptual step-by-step walkthrough of how Aurum v2 retrieves and ranks jewellery (aligned with `backend/`).
 
 ---
 
 ## Overview: Pre-Filtered Two-Stage Retrieval
 
-```
+```text
 [ User Input: Text / Photo / Sketch / Screenshot ]
                        │
                        ▼
 [ Step 1: Intent Normalization & image_kind Classification ]
-  (Google Gemini 2.5 Flash — backend/gateway.py)
+  (Google Gemini flash-lite-latest — backend/gateway.py)
                        │
                        ▼
 [ Step 2: Shared Cross-Modal Embedding & Fusion ]
-  (CLIP Text/Vision Encoders — backend/encoder.py + search_engine.py)
+  (Marqo/marqo-fashionSigLIP 768-D — backend/encoder.py + search_engine.py)
                        │
                        ▼
 [ Step 3: Unit-Length Normalization ]
-  (Rescales fused 512-dim vector to length 1.0)
+  (Rescales fused 768-D vector to length 1.0)
                        │
                        ▼
-[ Step 4: Pre-Filtered Vector Retrieval ]
+[ Step 4: Pre-Filtered Vector Retrieval + Graceful Relaxation ]
   (Filters attributes BEFORE exact FAISS dot-product scoring — backend/retriever.py)
                        │
                        ▼
-[ Step 5: Honest Re-Ranking & Item Hydration ]
-  (Uninflated similarity + strong metadata overlap — backend/reranker.py)
+[ Step 5: Honest Re-Ranking, Soft Boosts & MMR Diversity ]
+  (Uninflated similarity + metadata overlap + synonym boosts + MMR λ=0.80 — backend/reranker.py)
 ```
 
 ---
@@ -37,7 +37,7 @@
 
 Raw user inputs vary widely: conversational text, retail photos, hand-drawn sketches, or screenshots containing only text. Before running neural encoders:
 - Exact greetings and bare category pills take fast-paths that skip LLM latency.
-- Other queries go to **Google Gemini 2.5 Flash** (`backend/gateway.py`), which checks whether the request relates to jewellery, rewrites verbose text into concise descriptive terms, and assigns an explicit `image_kind`:
+- Other queries go to **Google Gemini (`gemini-flash-lite-latest`)** (`backend/gateway.py`), which checks whether the request relates to jewellery, rewrites verbose text into concise descriptive terms, allow-lists extracted attributes, and assigns an explicit `image_kind`:
   - **`photo`**: Real photograph of a jewellery piece.
   - **`sketch`**: Hand-drawn sketch or line drawing.
   - **`text_only`**: Pure text query or screenshot containing text without a jewellery photo.
@@ -45,13 +45,13 @@ Raw user inputs vary widely: conversational text, retail photos, hand-drawn sket
 
 ---
 
-## Step 2: Shared Cross-Modal Space (CLIP)
+## Step 2: Shared Cross-Modal Space (`Marqo/marqo-fashionSigLIP`)
 
-Aurum uses **`openai/clip-vit-base-patch32`** to project both text and images into the same 512-dimensional vector space:
-- **Text Encoder**: Turns rewritten query phrases into a 512-dim semantic vector.
-- **Vision Encoder**: Pads non-square images onto a white square canvas (preventing edge cropping) and turns the image pixels into a 512-dim visual vector.
+Aurum v2 uses **`Marqo/marqo-fashionSigLIP`** (via `open_clip`, with `transformers` `openai/clip-vit-base-patch32` 512-D fallback) to project both text and images into the same **768-dimensional** ViT-B/16 vector space (`14×14 = 196` patches — 4× finer visual detail than ViT-B/32's `7×7 = 49` patches):
+- **Text Encoder**: Turns rewritten query phrases into a 768-D semantic vector.
+- **Vision Encoder**: Pads non-square images onto a white square canvas (preventing edge cropping) and turns image pixels into a 768-D visual vector.
 
-Because text and images share coordinates, the system can search catalog photos using text, photos, or a blend of both.
+At offline index-build time (`backend/pipeline_build/build_faiss_index.py`), attributes are assigned using multi-prompt ensembling (`PROMPT_ENSEMBLE_MAP`), SigLIP `sigmoid(logit_scale * dot + logit_bias)` scoring, and ground-truth folder labels for `jewellery_type`.
 
 ---
 
@@ -60,8 +60,9 @@ Because text and images share coordinates, the system can search catalog photos 
 Rather than blending every image blindly, weights adapt to `image_kind`:
 
 - **`text_only` (or no image)**: `100%` text, `0%` image. The vision encoder is **skipped completely** so screenshot/paper backgrounds never distort the search vector.
-- **`sketch`**: `95%` text, `5%` image. Hand-drawn paper doodles introduce strong domain mismatch for CLIP, so Gemini's description carries the query with a faint visual cue.
-- **`photo` (image only)**: `25%` text, `75%` image. Visual similarity leads, anchored by Gemini's description.
+- **`sketch`**: `95%` text, `5%` image. Hand-drawn paper doodles introduce strong domain mismatch, so Gemini's description carries the query with a faint visual cue.
+- **`photo` (image only, generic fallback)**: `0%` text, `100%` image. Skips text encoding so `"jewellery"` never dilutes the photo vector.
+- **`photo` (image only, described)**: `25%` text, `75%` image. Visual similarity leads, anchored by the canonical description.
 - **`photo` (image + text)**: `55%` text, `45%` image. User refinement terms (such as metal or occasion) slightly outweigh raw appearance.
 
 ---
@@ -72,28 +73,31 @@ Blending two vectors changes the combined vector's length. Rescaling the fused v
 
 ---
 
-## Step 5: Pre-Filtered Retrieval (FAISS `IndexFlatIP`)
+## Step 5: Pre-Filtered Retrieval & Graceful Relaxation (FAISS `IndexFlatIP`)
 
-The current catalog contains **490 images** (`necklace`: 301, `ring`: 189) indexed in an exact `IndexFlatIP` (`jewellery_faiss.index`).
+The current index contains **486 unique catalog images** (`necklace`: 297, `ring`: 189; 4 SHA-256 duplicates skipped from 490 raw files) stored in an exact 768-D `IndexFlatIP` (`jewellery_faiss.index`).
 
-- **When filters are active** (`category`, `metal`, `stone`, or `occasion`): The retriever filters candidate indices **first**, then reconstructs only those vectors from FAISS and computes exact dot products. This prevents post-filtering from starving rare attribute combinations.
-- **When no filters are active**: FAISS searches the top `max(40, top_k * 2)` candidates directly in RAM.
+- **When filters are active** (`category`, `metal`, `stone`, or `occasion`): The retriever filters candidate indices **first**, then reconstructs only those vectors from FAISS and computes exact dot products. This prevents post-filtering from starving narrow attribute combinations.
+- **Graceful relaxation**: If no items satisfy all active filters, the orchestrator relaxes them sequentially (`occasion → stone → metal`, keeping `category` locked) so users still see relevant pieces.
+- **MMR candidate pool**: Fetches up to `min(max(top_k * 2, top_k), MAX_TOP_K * 2)` candidates for downstream diversity re-ranking.
 
 ---
 
-## Step 6: Honest Multi-Factor Re-Ranking
+## Step 6: Honest Re-Ranking, Soft Boosts & MMR Diversity
 
 Each surviving candidate receives an uninflated score between `0.0` and `1.0`:
 
 1. **Exact Vector Similarity** (`75%` default / `65%` for metal-specific queries): Cosine similarity between query and product vectors, clamped to `[0.0, 1.0]`.
-2. **Strong Metadata Overlap** (`25%` default / `35%` for metal-specific queries): Fraction of normalized query terms (including multi-word phrases like `"white gold"`) found in the item's `primary` attribute labels or strong `raw_scores >= 0.20`. Noisy `secondary` labels are ignored.
+2. **Strong Metadata Overlap** (`25%` default / `35%` for metal-specific queries): Fraction of normalized query terms (including multi-word phrases like `"white gold"`) found in the item's `primary` attribute labels, high-confidence `keywords`, or strong `raw_scores >= 0.20`. Noisy `secondary` labels are ignored.
+3. **Soft Intent Boosts** (capped at `+0.15`): Adds `+0.05` for an exact LLM-extracted attribute match or `+0.025` for a synonym group match (e.g., `white gold ↔ platinum ↔ silver`).
+4. **MMR Diversity (`λ = 0.80`)**: Re-orders the top results using 80% relevance / 20% visual diversity to prevent near-duplicate product photos from dominating top slots.
 
-There is no artificial score boosting (`0.70 + raw * 0.45`) and no placebo norm-based quality score. Scores are blended only gently (`10%`, capped at the item's own score) with gateway confidence so low matches remain low.
-
-Final labels communicate relevance honestly:
+Scores are blended gently (`10%`, capped at the item's own score) with gateway confidence so low matches remain low. Final labels:
 - **`Top Match`** (`>= 0.55`)
 - **`Strong Match`** (`>= 0.35`)
 - **`Similar Style`** (`< 0.35`)
+
+> **Benchmark details:** See [`MODEL_EVALUATION.md`](./MODEL_EVALUATION.md) for the offline CLIP ViT-B/32 vs. `Marqo/marqo-fashionSigLIP` evaluation and v2.1 tuning notes.
 
 ---
 
@@ -101,8 +105,8 @@ Final labels communicate relevance honestly:
 
 | Stage | Module | Role |
 | :--- | :--- | :--- |
-| Intent & Security | `backend/gateway.py` | Validate jewellery intent, classify `image_kind`, cache via SHA-256. |
-| Feature Encoding | `backend/encoder.py` | Produce 512-dim L2-normalized CLIP text/image vectors. |
-| Modality Fusion | `backend/search_engine.py` | Weight text vs. image according to `image_kind` and normalize. |
-| Pre-Filtered Retrieval | `backend/retriever.py` | Filter attributes before scoring exact dot products in FAISS. |
-| Honest Re-Ranking | `backend/reranker.py` | Score without inflation, label relevance, and hydrate items. |
+| Intent & Security | `backend/gateway.py` | Validate jewellery intent, sanitize & allow-list attributes, classify `image_kind`, cache via SHA-256. |
+| Feature Encoding | `backend/encoder.py` | Produce 768-D L2-normalized `Marqo/marqo-fashionSigLIP` vectors (CLIP 512-D fallback). |
+| Modality Fusion | `backend/search_engine.py` | Weight text vs. image by `image_kind`, skip inactive encoders, and normalize. |
+| Pre-Filtered Retrieval | `backend/retriever.py` | Filter attributes before scoring exact dot products in FAISS; relax if empty. |
+| Honest Re-Ranking & MMR | `backend/reranker.py` | Score without inflation, apply soft synonym boosts, diversify with MMR (`λ = 0.80`). |

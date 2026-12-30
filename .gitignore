@@ -110,3 +110,8 @@ pnpm-debug.log*
 Thumbs.db
 ehthumbs.db
 Desktop.ini
+
+# -----------------------------------------------------------------------------------
+# 8. LOCAL BENCHMARK SCRATCH WORKSPACE (raw .npz caches & temp renders)
+# -----------------------------------------------------------------------------------
+scratch/

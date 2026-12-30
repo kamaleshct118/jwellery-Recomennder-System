@@ -7,6 +7,7 @@ import BackendStatusPill from "@/components/BackendStatusPill";
 const NAV_LINKS = [
   { to: "/discover", label: "Discover" },
   { to: "/collection", label: "Collections" },
+  { to: "/benchmarks", label: "Benchmarks" },
   { to: "/about", label: "About" },
   { to: "/contact", label: "Contact" },
 ];

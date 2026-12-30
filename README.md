@@ -20,7 +20,7 @@
 | **Modality Fusion (`image_kind`)** | Overrode `text_only` screenshots back to `image_text`; sketches polluted with `0.3` white-paper noise; generic fallback diluted photo vectors | Explicit `image_kind`: `text_only` skips `encode_image()` (`1.0 / 0.0`), `sketch` uses `(0.95 / 0.05)`, photo-only with generic fallback uses `(0.0 / 1.0)`, photo-only uses `(0.25 / 0.75)`, hybrid uses `(0.55 / 0.45)` |
 | **Filtering & Ranking** | Post-filtering on `category` only; placebo `quality_confidence = 1.0`; fake score inflation (`0.70 + raw * 0.45` → always `80–99% Match`) | **Pre-filtering** across `category`, `metal`, `stone`, `occasion` before dot product; graceful filter relaxation (`occasion → stone → metal`); soft LLM attribute boosts + synonym groups (`white gold ↔ platinum ↔ silver`); **MMR diversity** (`λ = 0.80`); honest `score_label` (`Top Match` / `Strong Match` / `Similar Style`) |
 | **API & Concurrency** | `async def` routes blocked event loop; `limit=None` crashed; `HTTPException(400)` turned into `500` | Sync `def` routes (threadpool); `limit` bounded `1..30`; `HTTPException` preserved; added `POST /api/search/upload` (multipart), `GET /api/filters`, `GET /health` |
-| **Frontend UX & Design** | Hardcoded `localhost:8000`; `CollectionPage` used mock data; no `FilterBar` or `ErrorBoundary`; 51 unused files & 3 lockfiles; gloomy dark theme | `VITE_API_BASE_URL`; real `GET /api/collection` & `GET /api/filters`; custom **`LuxuryDropdown`** `FilterBar`; `ErrorBoundary` + `BackendStatusPill` + inline retry; drag-and-drop & `Ctrl+V` image paste; expandable/collapsible AI concierge sidebar; `ProductModal` (`Escape`/`←`/`→` nav); removed 51 dead files (standardized on `pnpm`); unified **Cream (`#DED7C7`) + Royal Emerald (`#1B4742`) + Antique Gold (`#7A5312`)** design |
+| **Frontend UX & Design** | Hardcoded `localhost:8000`; `CollectionPage` used mock data; no `FilterBar` or `ErrorBoundary`; 51 unused files & 3 lockfiles; gloomy dark theme | `VITE_API_BASE_URL`; real `GET /api/collection` & `GET /api/filters`; custom **`LuxuryDropdown`** `FilterBar`; `ErrorBoundary` + `BackendStatusPill` + inline retry; drag-and-drop & `Ctrl+V` image paste; expandable/collapsible AI concierge sidebar; `ProductModal` (`Escape`/`←`/`→` nav); removed 51 dead files (standardized on `pnpm`); unified **Emerald Satin / Malachite / Oatmeal Sage** design |
 | **Tests** | 0 automated backend tests | **22/22 passing unit tests** in `backend/tests/test_backend_core.py` |
 
 ---
@@ -69,6 +69,8 @@ jwellery-Recomennder-System/
 ├── DEVELOPER_SETUP_GUIDE.md           # Local setup guide
 ├── GATEWAY_AND_DEFENSIVE_LAYERS.md    # Gateway & defensive pipeline notes
 ├── ML_PIPELINE_CONCEPTS.md            # ML pipeline concepts
+├── MODEL_EVALUATION.md                # Offline v1 vs v2 benchmark write-up & self-audit
+├── assets/benchmarks/                 # Benchmark SVG charts
 ├── .env.example                       # Environment template
 ├── .gitignore                         # Ignores secrets, venv, node_modules, generated indexes
 ├── backend/
@@ -94,7 +96,7 @@ jwellery-Recomennder-System/
 └── frontend/
     ├── pnpm-lock.yaml                 # Single lockfile (pnpm)
     └── src/
-        ├── pages/                     # Index, DiscoverPage, CollectionPage, AboutPage, ContactPage
+        ├── pages/                     # Index, DiscoverPage, CollectionPage, BenchmarksPage, AboutPage, ContactPage
         ├── components/                # Navbar, HeroSearch, JewelleryMarquee, FilterBar, ProductModal, ResultsGallery, ErrorBoundary, BackendStatusPill
         │   └── discover/              # DiscoverHeader, ChatMessage, ChatInput, TypingIndicator, RecommendationCards
         └── services/api.ts            # Typed API client with timeouts & upload validation
@@ -150,10 +152,31 @@ cd frontend && node node_modules/typescript/bin/tsc --noEmit
 
 ---
 
-## 6. Roadmap / Future Ideas
+## 6. Model & Pipeline Benchmarks (`v1 → v2`, 100% Offline)
+
+I ran a reproducible, zero-API benchmark across all **486 unique catalog photos** (`490` raw, `4` SHA-256 duplicates removed) comparing **`CLIP ViT-B/32`** vs. **`Marqo/marqo-fashionSigLIP`** separately from the surrounding pipeline changes:
+
+- **Interactive charts (hover tooltips, `R@1 / R@5 / MRR` toggles, hover-for-photo `t-SNE`, clickable bug audit):** **[`jwellery-recomennder-system.vercel.app/benchmarks`](https://jwellery-recomennder-system.vercel.app/benchmarks)**
+- **Full write-up, raw tables & honest limitations:** **[`MODEL_EVALUATION.md`](./MODEL_EVALUATION.md)**
+
+| Metric | v1 (`CLIP ViT-B/32`) | v2 (`Marqo-FashionSigLIP`) | Delta |
+| :--- | :---: | :---: | :---: |
+| **Messy-Photo `Recall@1`** *(macro, 6 tests)* | 53.9% | **74.0%** | **+20.2 pts** *(6/6 sig.)* |
+| **Ring vs. Necklace Accuracy** | 100.0% | 100.0% | Tie *(0 err / 486)* |
+| **Single-Photo CPU Latency (`p50`)** | **60.5 ms** | 210.5 ms | 3.48× slower *(FAISS: 0.05 ms)* |
+| **Top-10 Visual Variety (`MMR λ=0.80`)** | 22.5% | **31.4%** | **+8.9 pts** *(18/18 queries)* |
+| **Narrow-Filter Fill Rate** | 70.6% *(post-10)* | **100.0%** *(pre)* | **+29.4 pts** |
+
+![Messy-photo robustness chart comparing CLIP vs FashionSigLIP](./assets/benchmarks/01_robustness_augmentations.svg)
+
+> **Self-audit bugs caught for v2.1:** `metadata.json` currently over-tags (`99.2%` carry `plain_metal` + a gemstone due to `KEYWORD_MIN_CONFIDENCE = 0.25`), and `reranker.py`'s `≥ 35%` `"Strong Match"` badge sits above SigLIP's raw text-only ceiling (`32.6%`). Full breakdown in [`MODEL_EVALUATION.md`](./MODEL_EVALUATION.md).
+
+---
+
+## 7. Roadmap / Future Ideas
 - **Direct Vector-ID Similarity (`GET /api/similar/{item_id}`)** — `< 2 ms` visual neighbor lookup without Gemini or re-encoding.
 - **Smart Local Pre-Router** — Skip Gemini automatically for confident jewellery photos & clean taxonomy queries.
-- **Offline Evaluation Harness (`backend/eval.py`)** — Track Recall@5, Recall@10, and MRR across text, photo, and sketch queries.
+- **Automated v2.1 Metadata & Threshold Calibration** — Tune `KEYWORD_MIN_CONFIDENCE` and recalibrate SigLIP score badge thresholds flagged in [`MODEL_EVALUATION.md`](./MODEL_EVALUATION.md).
 - **Real SKU / Pricing Catalog** — Replace deterministic hash prices with real inventory metadata and budget filtering.
 - **Dual-Index Sketch Search (SBIR)** — Canny/XDoG edge-map index for exact hand-drawn geometry matching.
 - **Vector DB Migration (`Qdrant` / `pgvector`)** — For incremental upserts beyond ~50K catalog items.

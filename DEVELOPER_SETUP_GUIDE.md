@@ -1,56 +1,56 @@
-# Aurum Multimodal Jewellery Search & Recommendation Engine
+# Aurum v2 — Developer Setup & Local Quickstart Guide
 
-> **Developer Quickstart & Local Setup Guide**  
-> **Document**: `DEVELOPER_SETUP_GUIDE.md`
+> **Document**: `DEVELOPER_SETUP_GUIDE.md`  
+> **Version**: `2.0.0`
 
 ---
 
-## 📋 System Requirements & Stack
+## System Requirements & Stack
 
 - **OS**: Linux / macOS / Windows
-- **Runtimes**: Python 3.10+ and Node.js 18+
-- **Backend**: FastAPI, Uvicorn, PyTorch, HuggingFace Transformers (`openai/clip-vit-base-patch32`), `google-generativeai`, FAISS (`IndexFlatIP`), `cachetools`
+- **Runtimes**: Python 3.10+, Node.js 18+, and **`pnpm`** (single frontend lockfile)
+- **Backend**: FastAPI, Uvicorn, PyTorch, `open_clip_torch` (**`Marqo/marqo-fashionSigLIP`**, 768-D, with `transformers` CLIP fallback), `google-generativeai` (**`gemini-flash-lite-latest`**), FAISS (`IndexFlatIP`), `cachetools`
 - **Frontend**: React 18, TypeScript, Tailwind CSS, Vite
 
 ---
 
-## 📂 Directory Layout
+## Directory Layout
 
-```
+```text
 jwellery-Recomennder-System/
 ├── data/
 │   ├── tanishq-jewellery-dataset/
 │   │   └── Jewellery_Data/
-│   │       ├── necklace/              # 301 images
-│   │       └── ring/                  # 189 images (490 total)
+│   │       ├── necklace/              # 297 unique indexed (301 raw)
+│   │       └── ring/                  # 189 unique indexed (486 unique total)
 │   └── faiss_index/
-│       ├── jewellery_faiss.index      # L2-normalized FAISS IndexFlatIP
-│       ├── image_embeddings.npy       # Dense [N, 512] float32 array
-│       ├── metadata.json              # Unified metadata aligned with FAISS rows
-│       └── README.md
+│       ├── jewellery_faiss.index      # L2-normalized FAISS IndexFlatIP (768-D)
+│       ├── image_embeddings.npy       # Dense [N, 768] float32 array (optional at runtime for IndexFlatIP)
+│       └── metadata.json              # Compact POSIX-path metadata aligned 1:1 with FAISS rows
 │
 ├── backend/
-│   ├── config.py                      # Paths, limits, CORS, CLIP & Gemini config
-│   ├── gateway.py                     # Google Gemini intent gateway & TTL/LRU cache
-│   ├── encoder.py                     # CLIP text/image encoder with letterboxing
-│   ├── retriever.py                   # Pre-filtered FAISS retriever & facet counts
-│   ├── reranker.py                    # Honest scorer & deterministic item hydrator
+│   ├── config.py                      # Env-overridable paths, limits, CORS, model & Gemini config
+│   ├── gateway.py                     # Singleton Gemini gateway, TTL/LRU cache & guardrails
+│   ├── encoder.py                     # Dual-backend encoder (open_clip SigLIP / CLIP fallback)
+│   ├── retriever.py                   # Pre-filtered FAISS retriever & real facet counts
+│   ├── reranker.py                    # Honest scorer, soft boosts, synonyms & MMR diversity
 │   ├── search_engine.py               # Orchestrator composing the pipeline
 │   ├── schemas.py                     # Pydantic API schemas
 │   ├── routes.py                      # /api/search, /api/search/upload, /api/collection, /api/filters
-│   ├── main.py                        # FastAPI entrypoint, CORS, /images, /health
+│   ├── main.py                        # FastAPI app, GZip, Content-Length guard, CORS, /images, /health
 │   ├── requirements.txt
 │   ├── prompts/
 │   │   └── gemini_gateway_prompt.txt
 │   ├── pipeline_build/
-│   │   ├── prompt_map.py              # CLIP zero-shot prompt templates
-│   │   ├── build_faiss_index.py       # Single-pass CLIP embedding + metadata builder
-│   │   ├── generate_clip_metadata.py  # Standalone metadata generator
+│   │   ├── prompt_map.py              # Multi-prompt ensemble templates
+│   │   ├── build_faiss_index.py       # Single-pass 768-D embedding + dedupe + metadata builder
+│   │   ├── generate_clip_metadata.py  # Deprecated wrapper delegating to build_faiss_index.py
 │   │   └── run_all_builds.py          # Unified build entrypoint
 │   └── tests/
-│       └── test_backend_core.py       # Core unit tests
+│       └── test_backend_core.py       # 22 unit tests
 │
 ├── frontend/
+│   ├── pnpm-lock.yaml                 # Single lockfile (use pnpm)
 │   ├── src/
 │   │   ├── services/api.ts            # Typed client configured via VITE_API_BASE_URL
 │   │   └── App.tsx
@@ -62,7 +62,7 @@ jwellery-Recomennder-System/
 
 ---
 
-## 🛠️ Step-by-Step Local Setup
+## Step-by-Step Local Setup
 
 ### Step 1: Configure Environment Variables
 
@@ -74,12 +74,14 @@ cp .env.example .env
 
 ```env
 GEMINI_API_KEY="your_gemini_api_key_here"
-GEMINI_MODEL="gemini-2.5-flash"
+GEMINI_MODEL="gemini-flash-lite-latest"
+EMBEDDING_MODEL="Marqo/marqo-fashionSigLIP"
+EMBEDDING_BACKEND="auto"
 FRONTEND_ORIGINS="http://localhost:5173,http://localhost:8080,http://127.0.0.1:5173,http://127.0.0.1:8080"
 VITE_API_BASE_URL="http://localhost:8000"
 ```
 
-> **Note**: `backend/config.py` accepts either `GOOGLE_API_KEY` or `GEMINI_API_KEY`. If neither is set, the backend still starts in local CLIP-only mode (`gemini_ready: false`).
+> **Note**: `backend/config.py` accepts either `GOOGLE_API_KEY` or `GEMINI_API_KEY`. If neither is set, the backend still starts in local FashionSigLIP-only mode (`gemini_ready: false`).
 
 ---
 
@@ -117,7 +119,7 @@ python backend/pipeline_build/build_faiss_index.py
 python backend/pipeline_build/run_all_builds.py
 ```
 
-This scans the **490 images** under `data/tanishq-jewellery-dataset/Jewellery_Data/` (`necklace`: 301, `ring`: 189), pads each image to a square white canvas, extracts L2-normalized 512-dim CLIP embeddings, computes zero-shot taxonomy attributes using ground-truth folder labels for `jewellery_type`, and writes `jewellery_faiss.index`, `image_embeddings.npy`, and pruned POSIX-path `metadata.json` into `data/faiss_index/`.
+This scans the **490 raw images** under `data/tanishq-jewellery-dataset/Jewellery_Data/`, skips **4 SHA-256 duplicates** (**486 unique items**: `necklace`: 297, `ring`: 189), pads each image to a square white canvas, extracts L2-normalized **768-D `Marqo/marqo-fashionSigLIP`** embeddings, computes multi-prompt ensemble taxonomy attributes using SigLIP `sigmoid(logit_scale * dot + logit_bias)` and ground-truth folder labels for `jewellery_type`, and writes `jewellery_faiss.index` and compact POSIX-path `metadata.json` into `data/faiss_index/`.
 
 ---
 
@@ -141,34 +143,34 @@ uvicorn main:app --reload --host 0.0.0.0 --port 8000
 
 ---
 
-### Step 5: Start the Frontend
+### Step 5: Start the Frontend (`pnpm`)
 
 ```bash
 cd frontend
-npm install
-npm run dev
+pnpm install
+pnpm run dev
 ```
 
 Open `http://localhost:5173` (or the Vite URL printed in your terminal).
 
 ---
 
-## ✅ Running Checks & Tests
+## Running Checks & Tests
 
 ```bash
-# Backend syntax & unit tests (from project root)
+# Backend syntax & unit tests (from project root — 22/22)
 python3 -m py_compile $(find backend -name '*.py' | sort)
 python3 -m unittest discover -s backend/tests -v
 
 # Frontend type-check & production build
 cd frontend
-npx tsc --noEmit
-npm run build
+node node_modules/typescript/bin/tsc --noEmit
+pnpm run build
 ```
 
 ---
 
-## 📡 API Quick Reference
+## API Quick Reference
 
 ### `POST /api/search` (JSON)
 ```json
@@ -182,15 +184,16 @@ npm run build
   "occasion": "All"
 }
 ```
+Limits: `query <= 500` chars, `image <= 5 MB` / `4096×4096`, request body `<= 10 MB` (`413`), `limit` in `1..30`.
 
 ### `POST /api/search/upload` (`multipart/form-data`)
-Form fields: `query` (optional), `file` (optional image, max 5 MB / 4096×4096), `limit` (default `10`, range `1..50`), `category`, `metal`, `stone`, `occasion`.
+Form fields: `query` (optional, max 500 chars), `file` (optional image, max 5 MB / 4096×4096), `limit` (default `10`, range `1..30`), `category`, `metal`, `stone`, `occasion`.
 
 ### `GET /api/collection`
 Query params: `limit` (default `50`, range `1..200`), `category`, `metal`, `stone`, `occasion`.
 
 ### `GET /api/filters`
-Returns real catalog counts for `categories`, `metals`, `stones`, `occasions`, and `total_items`.
+Returns real catalog counts for `categories`, `metals`, `stones`, `occasions`, and `total_items` (`486`).
 
 ### `GET /health`
 Returns `{ status, ready, encoder_ready, index_ready, gemini_ready, total_items }`.

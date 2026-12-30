@@ -1,0 +1,104 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 560" width="1120" height="560" role="img" aria-label="CPU Compute and Memory Tradeoff">
+  <title>CPU Compute and Memory Tradeoff</title>
+  <desc>Honest engineering cost of upgrading CLIP ViT-B/32 to Marqo-FashionSigLIP.</desc>
+  <style>
+    text { font-family: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif; }
+    .serif { font-family: 'Georgia', 'Playfair Display', serif; }
+    .mono { font-family: 'JetBrains Mono', 'SFMono-Regular', Consolas, monospace; }
+  </style>
+  <rect x="1" y="1" width="1118" height="558" rx="18" fill="#F7F5EF" stroke="#D6D2C4" stroke-width="1.5"/>
+  <rect x="1" y="1" width="1118" height="6" rx="3" fill="#0E6347"/>
+  <rect x="34" y="24" width="380" height="22" rx="11" fill="#FBF3E2" stroke="#DEC288" stroke-width="1"/>
+  <text x="44" y="39" font-size="10.5" font-weight="700" letter-spacing="0.8" fill="#9B6200">SECTION 1 · ENGINEERING COST ON CPU (HONEST TRADEOFF)</text>
+  <rect x="890" y="22" width="196" height="26" rx="13" fill="#FAEEEB" stroke="#E0B2AB" stroke-width="1"/>
+  <text x="987.8" y="39" text-anchor="middle" font-size="11" font-weight="700" fill="#A83E30">▼ Lower is better (cost)</text>
+  <text x="34" y="75" class="serif" font-size="23" font-weight="700" fill="#0C261B">What does the upgrade actually cost in speed &amp; memory?</text>
+  <text x="34" y="96" font-size="12.5" fill="#4D5F57">Measured in isolated subprocesses on CPU (10 PyTorch threads) · Active RSS measured after encoding (excludes mmap illusions)</text>
+  <line x1="34" y1="110" x2="1086" y2="110" stroke="#D6D2C4" stroke-width="1"/>
+  <rect x="34.0" y="122.0" width="1052.0" height="31.0" rx="9" fill="#FBF3E2" stroke="#DEC288" stroke-width="1"/>
+  <circle cx="50.0" cy="137.5" r="9" fill="#9B6200"/>
+  <text x="50.0" y="141.5" text-anchor="middle" font-size="11.5" font-weight="800" fill="#FFFFFF">i</text>
+  <text x="67.0" y="141.5" font-size="10.9" fill="#5C3A00"><tspan font-weight="700">Why measure active RSS:</tspan> Loading weights looks tiny (~40 MB) due to OS lazy-mapping — end-of-run RSS reveals the true memory held during search.</text>
+  <rect x="34" y="168" width="708" height="308" rx="12" fill="#FFFFFF" stroke="#D6D2C4" stroke-width="1"/>
+  <text x="54" y="193" font-size="12.5" font-weight="700" fill="#0C261B">Side-by-Side Resource Profile (Normalized Bars)</text>
+  <text x="54" y="224" font-size="11.2" font-weight="600" fill="#0C261B">Single-Image Latency (p50)</text>
+  <text x="54" y="237" font-size="9.5" fill="#4D5F57">Time to encode 1 uploaded photo</text>
+  <rect x="269" y="214" width="85.2" height="10" rx="3" fill="#6E7F78"/>
+  <text x="360.2" y="223" font-size="9.8" font-weight="600" fill="#4D5F57">60.50 ms</text>
+  <rect x="269" y="226" width="296.3" height="10" rx="3" fill="#0E6347"/>
+  <text x="571.3" y="235" font-size="9.8" font-weight="700" fill="#0E6347">210.45 ms</text>
+  <rect x="666" y="218" width="56" height="19" rx="9" fill="#FAEEEB" stroke="#E0B2AB" stroke-width="1"/>
+  <text x="694" y="231" text-anchor="middle" font-size="9.8" font-weight="700" fill="#A83E30">3.48×</text>
+  <text x="54" y="266" font-size="11.2" font-weight="600" fill="#0C261B">Single-Image Latency (p95)</text>
+  <text x="54" y="279" font-size="9.5" fill="#4D5F57">Slowest 5% photo uploads</text>
+  <rect x="269" y="256" width="124.4" height="10" rx="3" fill="#6E7F78"/>
+  <text x="399.4" y="265" font-size="9.8" font-weight="600" fill="#4D5F57">103.30 ms</text>
+  <rect x="269" y="268" width="296.3" height="10" rx="3" fill="#0E6347"/>
+  <text x="571.3" y="277" font-size="9.8" font-weight="700" fill="#0E6347">245.99 ms</text>
+  <rect x="666" y="260" width="56" height="19" rx="9" fill="#FAEEEB" stroke="#E0B2AB" stroke-width="1"/>
+  <text x="694" y="273" text-anchor="middle" font-size="9.8" font-weight="700" fill="#A83E30">2.38×</text>
+  <text x="54" y="308" font-size="11.2" font-weight="600" fill="#0C261B">Text-Query Latency (p50)</text>
+  <text x="54" y="321" font-size="9.5" fill="#4D5F57">Per typed search before FAISS</text>
+  <rect x="269" y="298" width="61.7" height="10" rx="3" fill="#6E7F78"/>
+  <text x="336.7" y="307" font-size="9.8" font-weight="600" fill="#4D5F57">16.63 ms</text>
+  <rect x="269" y="310" width="296.3" height="10" rx="3" fill="#0E6347"/>
+  <text x="571.3" y="319" font-size="9.8" font-weight="700" fill="#0E6347">79.84 ms</text>
+  <rect x="666" y="302" width="56" height="19" rx="9" fill="#FAEEEB" stroke="#E0B2AB" stroke-width="1"/>
+  <text x="694" y="315" text-anchor="middle" font-size="9.8" font-weight="700" fill="#A83E30">4.80×</text>
+  <text x="54" y="350" font-size="11.2" font-weight="600" fill="#0C261B">Model Load Time</text>
+  <text x="54" y="363" font-size="9.5" fill="#4D5F57">Cold-start load from local cache</text>
+  <rect x="269" y="340" width="33.2" height="10" rx="3" fill="#6E7F78"/>
+  <text x="308.2" y="349" font-size="9.8" font-weight="600" fill="#4D5F57">0.30 s</text>
+  <rect x="269" y="352" width="296.3" height="10" rx="3" fill="#0E6347"/>
+  <text x="571.3" y="361" font-size="9.8" font-weight="700" fill="#0E6347">2.69 s</text>
+  <rect x="666" y="344" width="56" height="19" rx="9" fill="#FAEEEB" stroke="#E0B2AB" stroke-width="1"/>
+  <text x="694" y="357" text-anchor="middle" font-size="9.8" font-weight="700" fill="#A83E30">8.92×</text>
+  <text x="54" y="392" font-size="11.2" font-weight="600" fill="#0C261B">Active Process RAM (end RSS)</text>
+  <text x="54" y="405" font-size="9.5" fill="#4D5F57">Full Python + torch + model</text>
+  <rect x="269" y="382" width="243.8" height="10" rx="3" fill="#6E7F78"/>
+  <text x="518.8" y="391" font-size="9.8" font-weight="600" fill="#4D5F57">1584.33 MB</text>
+  <rect x="269" y="394" width="296.3" height="10" rx="3" fill="#0E6347"/>
+  <text x="571.3" y="403" font-size="9.8" font-weight="700" fill="#0E6347">1925.70 MB</text>
+  <rect x="666" y="386" width="56" height="19" rx="9" fill="#EDF3F0" stroke="#BCD0C6" stroke-width="1"/>
+  <text x="694" y="399" text-anchor="middle" font-size="9.8" font-weight="700" fill="#9B6200">1.22×</text>
+  <text x="54" y="434" font-size="11.2" font-weight="600" fill="#0C261B">FAISS Index Size (486 items)</text>
+  <text x="54" y="447" font-size="9.5" fill="#4D5F57">512-D vs 768-D float32 vectors</text>
+  <rect x="269" y="424" width="197.5" height="10" rx="3" fill="#6E7F78"/>
+  <text x="472.5" y="433" font-size="9.8" font-weight="600" fill="#4D5F57">0.95 MB</text>
+  <rect x="269" y="436" width="296.3" height="10" rx="3" fill="#0E6347"/>
+  <text x="571.3" y="445" font-size="9.8" font-weight="700" fill="#0E6347">1.42 MB</text>
+  <rect x="666" y="428" width="56" height="19" rx="9" fill="#FAEEEB" stroke="#E0B2AB" stroke-width="1"/>
+  <text x="694" y="441" text-anchor="middle" font-size="9.8" font-weight="700" fill="#A83E30">1.50×</text>
+  <rect x="758" y="168" width="328" height="308" rx="12" fill="#FFFFFF" stroke="#D6D2C4" stroke-width="1"/>
+  <text x="776" y="193" font-size="12.5" font-weight="700" fill="#0C261B">Architecture &amp; Throughput</text>
+  <text x="776" y="220" font-size="10" font-weight="700" fill="#4D5F57">SPEC</text>
+  <text x="918" y="220" font-size="10" font-weight="700" fill="#6E7F78">CLIP</text>
+  <text x="1002" y="220" font-size="10" font-weight="700" fill="#0E6347">SigLIP</text>
+  <line x1="776" y1="227" x2="1068" y2="227" stroke="#E6E2D6" stroke-width="1"/>
+  <text x="776" y="248" font-size="10.8" fill="#0C261B">Parameters</text>
+  <text x="918" y="248" font-size="10.6" font-weight="600" fill="#4D5F57">151.3M</text>
+  <text x="1002" y="248" font-size="10.6" font-weight="700" fill="#0E6347">203.2M</text>
+  <text x="776" y="276" font-size="10.8" fill="#0C261B">Visual Patches</text>
+  <text x="918" y="276" font-size="10.6" font-weight="600" fill="#4D5F57">49 (7×7)</text>
+  <text x="1002" y="276" font-size="10.6" font-weight="700" fill="#0E6347">196 (14×14)</text>
+  <text x="776" y="304" font-size="10.8" fill="#0C261B">Vector Dim</text>
+  <text x="918" y="304" font-size="10.6" font-weight="600" fill="#4D5F57">512-D</text>
+  <text x="1002" y="304" font-size="10.6" font-weight="700" fill="#0E6347">768-D</text>
+  <text x="776" y="332" font-size="10.8" fill="#0C261B">Batch Throughput</text>
+  <text x="918" y="332" font-size="10.6" font-weight="600" fill="#4D5F57">24.7 img/s</text>
+  <text x="1002" y="332" font-size="10.6" font-weight="700" fill="#0E6347">5.3 img/s</text>
+  <text x="776" y="360" font-size="10.8" fill="#0C261B">486-img Rebuild</text>
+  <text x="918" y="360" font-size="10.6" font-weight="600" fill="#4D5F57">19.6s</text>
+  <text x="1002" y="360" font-size="10.6" font-weight="700" fill="#0E6347">91.5s</text>
+  <text x="776" y="388" font-size="10.8" fill="#0C261B">FAISS Search (k=30)</text>
+  <text x="918" y="388" font-size="10.6" font-weight="600" fill="#4D5F57">—</text>
+  <text x="1002" y="388" font-size="10.6" font-weight="700" fill="#0E6347">0.050 ms</text>
+  <rect x="772.0" y="412.0" width="300.0" height="48.0" rx="9" fill="#EDF3F0" stroke="#BCD0C6" stroke-width="1"/>
+  <circle cx="788.0" cy="436.0" r="9" fill="#0E6347"/>
+  <text x="788.0" y="440.0" text-anchor="middle" font-size="11.5" font-weight="800" fill="#FFFFFF">i</text>
+  <text x="805.0" y="433.0" font-size="10.7" fill="#1B3B2E"><tspan font-weight="700">FAISS is instant:</tspan> Lookup takes ~0.05 ms.</text>
+  <text x="805.0" y="448.0" font-size="10.4" fill="#1B3B2E">Encoder &amp; LLM dominate latency.</text>
+  <rect x="34" y="494" width="1052" height="38" rx="10" fill="#0C261B"/>
+  <text x="52" y="517" font-size="12" fill="#F4F1E8"><tspan font-weight="700" fill="#EAD085">TAKEAWAY  </tspan>Honest cost: FashionSigLIP is 3.5× slower per photo (210 vs 60 ms) and 4.8× slower per text query — still well under 0.3s on CPU.</text>
+  <text x="34" y="547" font-size="10.2" fill="#4D5F57">Batch throughput measured at bs=32; single-item latencies are p50/p95 over 40 calls after warmup. Parity cosine vs production encode_image(): 1.000.</text>
+</svg>
